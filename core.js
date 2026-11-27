@@ -70,7 +70,12 @@
     const texts = new Map(), packets = new Map();
     let index = null;
     async function gunzip(buf) {
-      const u8 = new Uint8Array(buf);
+      let u8 = new Uint8Array(buf);
+      if (u8[0] === 0x48 && u8[1] === 0x34 && u8[2] === 0x73) {     // "H4s": base64 text of a gzip file (hosts that serve no binary types)
+        const bin = atob(new TextDecoder().decode(u8).trim());
+        u8 = new Uint8Array(bin.length);
+        for (let i = 0; i < bin.length; i++) u8[i] = bin.charCodeAt(i);
+      }
       if (!(u8[0] === 0x1f && u8[1] === 0x8b)) return new TextDecoder().decode(u8);     // server already unpacked it
       if (typeof DecompressionStream === "function") {
         const ds = new Response(new Blob([u8]).stream().pipeThrough(new DecompressionStream("gzip")));
@@ -90,7 +95,7 @@
       return null;
     }
     function packet(id) {
-      if (!packets.has(id)) packets.set(id, get(base + "p" + String(id).padStart(3, "0") + ".json.gz")
+      if (!packets.has(id)) packets.set(id, get(base + "p" + String(id).padStart(3, "0") + (index.ext || ".json.gz"))
         .then((r) => (r.ok ? r.arrayBuffer() : Promise.reject(new Error("packet " + id + ": HTTP " + r.status))))
         .then(gunzip).then((t) => { for (const [k, v] of Object.entries(JSON.parse(t))) texts.set(k, v); }));
       return packets.get(id);
