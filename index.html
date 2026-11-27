@@ -191,7 +191,12 @@ input[type=file] { display: none; }
     <select class="btn" id="sample" aria-label="Built-in model">
       <option value="" id="pickOpt" selected disabled>Sample files…</option>
       <option value="75895_porsche.mpd">Porsche 911 Turbo (75895)</option>
+      <option value="75870_corvette.mpd">Chevrolet Corvette Z06 (75870)</option>
+      <option value="21013_big_ben.mpd">Big Ben (21013)</option>
       <option value="21011_brandenburg_gate.mpd">Brandenburg Gate (21011)</option>
+      <option value="40425_nutcracker.mpd">Nutcracker (40425)</option>
+      <option value="40367_lady_liberty.mpd">Lady Liberty (40367)</option>
+      <option value="21002_empire_state.mpd">Empire State Building (21002)</option>
       <option value="40380_sheep.mpd">Sheep (40380)</option>
     </select>
     <button class="btn" id="noteBtn" type="button" title="Pin a note to a part (N)">Add note</button>
@@ -238,7 +243,8 @@ input[type=file] { display: none; }
         </dl>
         <p class="kinds" id="kinds"></p>
         <p class="kinds" id="credit" hidden></p>
-        <p class="kinds">More models: <a href="https://library.ldraw.org/omr" target="_blank" rel="noopener">LDraw model repository</a></p>
+        <p class="kinds">More models: <a href="https://library.ldraw.org/omr" target="_blank" rel="noopener">LDraw model repository</a>.
+          Not affiliated with the LEGO Group or the brand owners.</p>
         <div class="sel" id="rootSel" hidden><span>Sub-model</span><select id="root"></select></div>
       </section>
       <section>
@@ -305,7 +311,7 @@ const camera = new THREE.PerspectiveCamera(35, 1, 1, 20000);
 camera.position.set(-380, 260, 420);
 const controls = new OrbitControls(camera, glCanvas);
 controls.enableDamping = true;
-controls.zoomToCursor = true;    // wheel zooms toward the mouse pointer, not the model centre
+controls.enableZoom = false;     // own wheel zoom below: smooth, toward the mouse pointer, within limits
 scene.add(new THREE.HemisphereLight(0xffffff, 0x8a8f99, 1.6));
 const sun = new THREE.DirectionalLight(0xffffff, 1.7); sun.position.set(-300, 600, 400); scene.add(sun);
 const fill = new THREE.DirectionalLight(0xffffff, 0.6); fill.position.set(400, 200, -300); scene.add(fill);
@@ -407,6 +413,22 @@ function buildMeshes() {
   modelRadius = r;
 }
 let modelRadius = 200, modelBox = null;
+glCanvas.addEventListener("wheel", (e) => {
+  e.preventDefault();
+  const dy = e.deltaMode === 1 ? e.deltaY * 33 : e.deltaMode === 2 ? e.deltaY * 400 : e.deltaY;
+  let f = Math.exp(Math.max(-150, Math.min(150, dy)) * 0.0012);      // ~11% per mouse notch, finer on touchpads
+  const d = camera.position.distanceTo(controls.target);
+  const nd = Math.max(controls.minDistance || 0, Math.min(controls.maxDistance || Infinity, d * f));
+  f = nd / d;
+  if (Math.abs(f - 1) < 1e-4) return;
+  // point under the pointer, on the plane through the target facing the camera
+  const r = glCanvas.getBoundingClientRect();
+  ray.setFromCamera(new THREE.Vector2(((e.clientX - r.left) / r.width) * 2 - 1, -((e.clientY - r.top) / r.height) * 2 + 1), camera);
+  const n = camera.getWorldDirection(new THREE.Vector3()), P = new THREE.Vector3();
+  if (!ray.ray.intersectPlane(new THREE.Plane().setFromNormalAndCoplanarPoint(n, controls.target), P)) P.copy(controls.target);
+  camera.position.sub(P).multiplyScalar(f).add(P);
+  controls.target.sub(P).multiplyScalar(f).add(P);
+}, { passive: false });
 function fitView() {     // frame the whole model (F)
   if (!modelBox) return;
   const c = modelBox.getCenter(new THREE.Vector3()), s = modelBox.getSize(new THREE.Vector3()), r = Math.max(s.x, s.y, s.z);

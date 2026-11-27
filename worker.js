@@ -3,6 +3,11 @@ importScripts("core.js");
 let lib = null;
 const loader = CB.makeLoader("lib/");     // packed official LDraw library, when it is published next to the page
 
+function isFlat(t) {      // thinner than 1 LDU in some axis: a sticker
+  const lo = [1e9, 1e9, 1e9], hi = [-1e9, -1e9, -1e9];
+  for (let i = 0; i < t.length; i += 3) for (let a = 0; a < 3; a++) { lo[a] = Math.min(lo[a], t[i + a]); hi[a] = Math.max(hi[a], t[i + a]); }
+  return t.length > 0 && Math.min(hi[0] - lo[0], hi[1] - lo[1], hi[2] - lo[2]) < 1;
+}
 async function library() {
   if (!lib) lib = CB.loadLibrary(await (await fetch("parts.json")).json());
   return lib;
@@ -19,11 +24,14 @@ onmessage = async (ev) => {
     if (m.missing.length) {
       // parts outside the bundled set: fetch them (and their sub-parts) from the packed library
       say(0, "Loading " + m.missing.length + " more part shapes");
+      const embedded = CB.embeddedParts(msg.files);
+      loader.setLocal(embedded);
       const ok = await loader.ensure(m.missing.map((x) => x[0]), (n) => say(0, "Loading part shapes (" + n + " packets)"));
       if (ok) {
         const added = {};
         for (const [name] of m.missing) {
           const e = loader.build(name);
+          if (e && embedded.has(e.name) && !e.prims.length && isFlat(e.tris)) e.title = "Sticker " + e.title;
           if (e) { L.parts.set(e.name, e); added[e.name] = { title: e.title, tris: e.tris, cols: e.cols, edges: e.edges, prims: e.prims }; }
         }
         postMessage({ type: "parts", parts: added });

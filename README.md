@@ -26,6 +26,9 @@ LDraw parts library.
 - LDraw parts library: © LDraw.org contributors, redistributed under CCAL 2.0 (`lib/LDRAW_CAlicense.txt`).
   LDraw is a trademark of the Estate of James Jessiman. Not affiliated with or endorsed by the LEGO Group.
 - Built-in models from the LDraw Official Model Repository (CCAL 2.0): 75895 Porsche 911 Turbo by
-  Adrien Pennamen (driver placement added), 21011 Brandenburg Gate by Orion Pobursky, 40380 Sheep by
-  Vincent Messenet.
+  Adrien Pennamen (driver placement added), 75870 Chevrolet Corvette Z06 by Magnus Forsberg (one car,
+  without driver and camera), 21013 Big Ben by Greg Teft, 21011 Brandenburg Gate by Orion Pobursky,
+  40425 Nutcracker, 40367 Lady Liberty and 40380 Sheep by Vincent Messenet, 21002 Empire State Building
+  by Orion Pobursky. Set names and numbers only identify the models; not affiliated with the LEGO Group
+  or the brand owners.
 - three.js (MIT) is loaded from jsDelivr.

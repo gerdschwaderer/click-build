@@ -67,7 +67,7 @@
    * Geometry is flattened here exactly like the Python bundle builder does. */
   CB.makeLoader = function (base, fetchFn) {
     const get = fetchFn || ((u) => fetch(u));
-    const texts = new Map(), packets = new Map();
+    const texts = new Map(), packets = new Map(), local = new Map();
     let index = null;
     async function gunzip(buf) {
       let u8 = new Uint8Array(buf);
@@ -88,8 +88,9 @@
       try { const r = await get(base + "index.json"); index = r.ok ? await r.json() : false; } catch (e) { index = false; }
       return index;
     }
-    function resolve(n) {               // lookup order of the LDraw library: parts/, p/, parts/s/, p/48/
+    function resolve(n) {               // parts embedded in the model file first, then the LDraw library: parts/, p/, parts/s/, p/48/
       n = key(n);
+      if (local.has(n)) return n;
       if (!index) return null;
       for (const c of [n, "s/" + n, "48/" + n]) if (c in index.map) return c;
       return null;
@@ -106,14 +107,14 @@
       let todo = [...new Set(names.map(resolve).filter(Boolean))];
       const seen = new Set();
       while (todo.length) {
-        const ids = [...new Set(todo.filter((n) => !texts.has(n)).map((n) => index.map[n]))];
+        const ids = [...new Set(todo.filter((n) => !texts.has(n) && !local.has(n)).map((n) => index.map[n]))];
         await Promise.all(ids.map(packet));
         if (progress) progress(packets.size);
         const next = [];
         for (const n of todo) {
           if (seen.has(n)) continue;
           seen.add(n);
-          const t = texts.get(n) || "";
+          const t = local.get(n) || texts.get(n) || "";
           for (const line of t.split("\n")) {
             if (line[0] !== "1") continue;
             const p = line.split(" ");
@@ -124,7 +125,9 @@
       }
       return true;
     }
-    const text = (n) => { const r = resolve(n); return r ? texts.get(r) : undefined; };
+    const text = (n) => { const r = resolve(n); return r ? (local.has(r) ? local.get(r) : texts.get(r)) : undefined; };
+    /** Parts defined inside the model file (CB.embeddedParts); they shadow library files of the same name. */
+    function setLocal(map) { local.clear(); for (const [k, v] of map) local.set(key(k), v); }
     /** Library entry for a part (same shape as CB.loadLibrary's): flattened triangles, colours, edges, primitives. */
     function build(name) {
       const tris = [], cols = [], edges = [], prims = [];
@@ -161,7 +164,7 @@
       return { name: key(name), title: first.replace(/^0\s*/, "").trim(), tris: Float32Array.from(tris), cols: all16 ? null : Int16Array.from(cols),
         edges: edges.length ? Float32Array.from(edges) : null, prims };
     }
-    return { ensure, build, has: (n) => !!resolve(n), loadIndex };
+    return { ensure, build, setLocal, has: (n) => !!resolve(n), loadIndex };
   };
 
   // derived, cached per part file
@@ -223,13 +226,35 @@
   /** files: [{name, text}]. Returns {parts, missing, root, submodels, dropped}.
    *  The main file is the one with the most part lines; the others are placed in the same frame (e.g. a driver).
    *  root: sub-model to use; by default the largest sub-model holding >= 80% of the parts (skips wrapper files). */
+  /** Parts defined inside the dropped files (MPD sections named *.dat or marked as LDraw parts, e.g. stickered parts),
+   *  as Map key -> text with normalised whitespace. */
+  CB.embeddedParts = function (files) {
+    const out = new Map();
+    for (const f of files) {
+      let cur = null, buf = null;
+      const flush = () => { if (cur && (/\.dat$/i.test(cur) || /^0\s+!LDRAW_ORG\s+\S*(Part|Subpart|Primitive|Shortcut)/im.test(buf.join("\n")))) out.set(key(cur), buf.join("\n")); };
+      for (const l of f.text.split(/\r?\n/)) {
+        if (l.startsWith("0 FILE ")) { flush(); cur = l.slice(7).trim(); buf = []; }
+        else if (l.startsWith("0 NOFILE")) { flush(); cur = null; }
+        else if (cur !== null) buf.push(l.trim().split(/\s+/).join(" "));
+      }
+      flush();
+    }
+    return out;
+  };
+
   CB.readModel = function (files, lib, opts = {}) {
     const secs = new Map(), order = [], extras = [], display = new Map();
+    const embedded = new Set(CB.embeddedParts(files).keys());
     const per = files.map((f) => {
       const lines = f.text.split(/\r?\n/), local = [];
       let cur = null;
       for (const l of lines) {
-        if (l.startsWith("0 FILE ")) { cur = key(l.slice(7)); secs.set(cur, []); local.push(cur); display.set(cur, l.slice(7).trim()); }
+        if (l.startsWith("0 FILE ")) {
+          cur = key(l.slice(7));
+          if (embedded.has(cur)) { cur = null; continue; }     // a part defined inside the file: resolved like a library part
+          secs.set(cur, []); local.push(cur); display.set(cur, l.slice(7).trim());
+        }
         else if (l.startsWith("0 NOFILE")) cur = null;
         else if (cur !== null) secs.get(cur).push(l);
       }
@@ -254,7 +279,7 @@
         let best = null;
         for (const r of lineRefs(secs.get(root))) {
           const k = key(r.name);
-          if (secs.has(k) && count(k) >= 0.8 * total && (!best || count(k) > count(best))) best = k;
+          if (secs.has(k) && count(k) >= 0.97 * total && (!best || count(k) > count(best))) best = k;
         }
         if (!best) break;
         root = best;
