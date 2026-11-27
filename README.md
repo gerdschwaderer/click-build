@@ -1,17 +1,23 @@
-# Click&Build
+# Sequence Planner
 
-Assembly sequence planner for LDraw models, running entirely in the browser. By Geronimo Schwaderer.
+Assembly sequence planner for LDraw models, running entirely in the browser. Concept demo by [gerdschwaderer](https://github.com/gerdschwaderer).
+
+Live: https://gerdschwaderer.github.io/click-build/
 
 Drop an `.ldr` / `.mpd` file (or pick a built-in model). The page finds the joints from the part
 geometry (studs in any direction, axles and pins in holes, tyres on rims, seated figures), plans the
 build by taking the model apart along collision-free paths (1 LDU = 0.4 mm grid), and plays the
-sequence in 3D. Pause to pin notes to parts; Record saves the viewport as a video.
+sequence in 3D. Pause to pin notes to parts; Record saves the viewport as a video; Save plan keeps a
+finished plan as a file so it can be reloaded without planning again.
+
+Free models: [LDraw Official Model Repository](https://library.ldraw.org/omr).
 
 Nothing runs on a server: the planner is plain JavaScript in a Web Worker on the visitor's computer.
 Part shapes the page does not carry are loaded on demand from `lib/`, a packed copy of the official
 LDraw parts library.
 
 ## Limits
+- Up to 1,000 parts. Planning time grows faster than the part count (a few hundred parts: under a minute).
 - Only studs, axles/pins and tyres are understood. Clips, hinges, ball joints and most Technic
   connections are not, so such parts show as loose or are flagged "not solved".
 - Paths are straight, L-shaped or "move one neighbour aside"; tilted or flexed moves are flagged.

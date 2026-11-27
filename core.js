@@ -1,4 +1,4 @@
-/* Click&Build core: LDraw model reader, connection finder and assembly planner.
+/* Sequence Planner core: LDraw model reader, connection finder and assembly planner.
  *
  * JavaScript port of legocrash/ldparts.py (find_connections) and scripts/assembly_order.py
  * (disassembly planning with a 1 LDU swept-path check). Runs in a Web Worker in the app and
@@ -519,6 +519,9 @@
 
   // ------------------------------------------------------------------ planner
   const CELL = 1.0, H = 0.8, STEP = 0.8, SKIP = 6.0, SLOTS = 4;
+  CB.MAX_PARTS = 1000;          // planner limit for the browser demo (time grows faster than the part count)
+  CB.DENSE_BYTES = 400e6;     // above this the collision grid is stored sparse
+  CB.MAX_CELLS = 30e6;          // surface cells (~0.5 GB of grid and part data)
   const DIRS6 = [[0, -1, 0], [1, 0, 0], [-1, 0, 0], [0, 0, 1], [0, 0, -1], [0, 1, 0]];
   const DIRS26 = DIRS6.slice();
   {
@@ -583,11 +586,29 @@
       }
       cellsOf.push(Int32Array.from(out));
     }
-    const grid = new Int16Array(SX * SY * SZ * SLOTS).fill(-1);
+    // sparse grid: only cells that hold a part surface are stored (open-addressing hash, 4 part slots per cell),
+    // so memory follows the number of parts, not the volume of the model's bounding box
+    let nCells = 0;
+    for (const c of cellsOf) nCells += c.length / 3;
+    if (nCells > CB.MAX_CELLS) throw new Error("This model is too large for the planner in the browser (" + Math.round(nCells / 1e6) + " million surface cells, limit " + Math.round(CB.MAX_CELLS / 1e6) + " million).");
+    // small models keep the fast dense grid; big ones switch to the hash (about 3x slower per lookup)
+    const dense = SX * SY * SZ * SLOTS * 2 <= CB.DENSE_BYTES;
+    let cap = 1024;
+    if (dense) cap = SX * SY * SZ; else while (cap < nCells * 1.5) cap *= 2;
+    const mask = cap - 1, keys = dense ? null : new Float64Array(cap).fill(-1), grid = new Int16Array(cap * SLOTS).fill(-1);
+    const hash = (x, y, z) => (Math.imul(x, 73856093) ^ Math.imul(y, 19349663) ^ Math.imul(z, 83492791)) & mask;
+    const cellBase = dense ? (x, y, z) => (x + SX * (y + SY * z)) * SLOTS : (x, y, z) => {   // slot base of a stored cell, or -1
+      const id = x + SX * (y + SY * z);
+      for (let h = hash(x, y, z); ; h = (h + 1) & mask) { const k = keys[h]; if (k === id) return h * SLOTS; if (k < 0) return -1; }
+    };
+    const cellBaseAdd = dense ? cellBase : (x, y, z) => {
+      const id = x + SX * (y + SY * z);
+      for (let h = hash(x, y, z); ; h = (h + 1) & mask) { const k = keys[h]; if (k === id) return h * SLOTS; if (k < 0) { keys[h] = id; return h * SLOTS; } }
+    };
     for (let k = 0; k < n; k++) {
       const c = cellsOf[k];
       for (let i = 0; i < c.length; i += 3) {
-        const base = (c[i] + SX * (c[i + 1] + SY * c[i + 2])) * SLOTS;
+        const base = cellBaseAdd(c[i], c[i + 1], c[i + 2]);
         for (let s = 0; s < SLOTS; s++) if (grid[base + s] < 0) { grid[base + s] = k; break; }
       }
     }
@@ -595,7 +616,7 @@
     const touchOf = cellsOf.map((c) => {
       const t = new Int16Array((c.length / 3) * SLOTS);
       for (let i = 0, p = 0; i < c.length; i += 3, p++) {
-        const base = (c[i] + SX * (c[i + 1] + SY * c[i + 2])) * SLOTS;
+        const base = cellBase(c[i], c[i + 1], c[i + 2]);
         for (let s = 0; s < SLOTS; s++) t[p * SLOTS + s] = grid[base + s];
       }
       return t;
@@ -622,7 +643,8 @@
         for (let p = 0, i = 0; p < np; p++, i += 3) {
           let x = Math.floor(c[i] + ox), y = Math.floor(c[i + 1] + oy), z = Math.floor(c[i + 2] + oz);
           if (x < 0 || y < 0 || z < 0 || x >= SX || y >= SY || z >= SZ) continue;
-          const base = (x + SX * (y + SY * z)) * SLOTS, tb = p * SLOTS;
+          const base = cellBase(x, y, z), tb = p * SLOTS;
+          if (base < 0) continue;
           for (let s = 0; s < SLOTS; s++) {
             const h = grid[base + s];
             if (h < 0) break;

@@ -1,4 +1,4 @@
-/* Click&Build planning worker: reads the dropped model, finds its connections and plans the build. */
+/* Sequence Planner worker: reads the dropped model, finds its connections and plans the build. */
 importScripts("core.js");
 let lib = null;
 const loader = CB.makeLoader("lib/");     // packed official LDraw library, when it is published next to the page
@@ -35,6 +35,17 @@ onmessage = async (ev) => {
       return;
     }
     postMessage({ type: "model", model: m });
+    if (m.parts.length > CB.MAX_PARTS) {
+      postMessage({ type: "error", text: "This model has " + m.parts.length.toLocaleString("en") + " parts. The planner in this demo is limited to " +
+        CB.MAX_PARTS.toLocaleString("en") + " parts, so it shows the model but does not plan it. Try a sub-model from the list on the right, if the file has any." });
+      return;
+    }
+    if (msg.saved) {   // a plan saved earlier: show it without planning again
+      postMessage(Object.assign({}, msg.saved.connections, { type: "connections" }));
+      postMessage({ type: "plan", plan: msg.saved.plan, ms: msg.saved.ms });
+      return;
+    }
+    if (m.parts.length > 400) postMessage({ type: "warn", text: "Large model (" + m.parts.length + " parts): planning may take several minutes." });
     say(0.02, "Finding connections");
     const t0 = Date.now();
     let C = CB.findConnections(m.parts, L, (f) => say(0.02 + 0.08 * f, "Finding connections"));

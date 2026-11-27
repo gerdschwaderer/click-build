@@ -5,7 +5,7 @@
 <style>:root{color-scheme:light;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}
 body{margin:0;font:14px system-ui,-apple-system,"Segoe UI",sans-serif}img{max-width:100%}[hidden]{display:none!important}</style>
 </head><body>
-<title>Click&amp;Build</title>
+<title>Sequence Planner</title>
 <meta name="claude:viewport-fit-sides" content="cover">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -46,6 +46,7 @@ header.bar {
 .brand { display: flex; align-items: baseline; gap: 10px; margin-right: auto; min-width: 0; }
 .brand h1 { font-family: var(--f-display); font-weight: 700; font-size: 22px; letter-spacing: 0.01em; margin: 0; }
 .brand h1 b { color: var(--accent); background: var(--accent-ink); padding: 0 4px; border-radius: 3px; margin: 0 1px; font-weight: 700; }
+.brand span a { color: inherit; }
 .brand span { color: var(--muted); font-size: 13px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .btn { display: inline-flex; align-items: center; gap: 6px; height: 34px; padding: 0 12px; border-radius: 6px;
   border: 1px solid var(--line); background: var(--bg); cursor: pointer; white-space: nowrap; }
@@ -91,6 +92,16 @@ header.bar {
 
 .drop { position: absolute; inset: 12px; border: 2px dashed var(--accent); border-radius: 10px; display: grid; place-items: center;
   background: color-mix(in srgb, var(--stage) 85%, transparent); font-family: var(--f-display); font-size: 22px; font-weight: 600; }
+.start { position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); width: min(440px, calc(100% - 32px)); background: var(--panel);
+  border: 1px solid var(--line); border-radius: 10px; padding: 16px 18px; font-size: 14px; line-height: 1.5; }
+.start p { margin: 0; } .start p + p { margin-top: 8px; color: var(--muted); font-size: 13px; }
+.start a, .kinds a { color: inherit; }
+.zoomall { position: absolute; top: 12px; right: 12px; font: 500 12px var(--f-body); padding: 5px 10px; border-radius: 6px;
+  border: 1px solid var(--line); background: var(--panel); color: var(--fg); cursor: pointer; }
+.stage canvas.gizmo { position: absolute; inset: auto; top: 46px; right: 8px; width: 96px; height: 112px; cursor: pointer; }
+#strip img:not([src]) { visibility: hidden; }
+.linkbtn { border: 0; background: none; padding: 0; font: inherit; color: inherit; text-decoration: underline; cursor: pointer; }
+.linkbtn:disabled { opacity: 0.45; cursor: default; text-decoration: none; }
 .banner { position: absolute; left: 12px; right: 12px; bottom: 12px; background: var(--panel); border: 1px solid var(--line);
   border-left: 4px solid var(--warn); border-radius: 6px; padding: 10px 12px; font-size: 13px; display: flex; gap: 10px; align-items: start; }
 .banner.err { border-left-color: var(--bad); }
@@ -175,13 +186,13 @@ input[type=file] { display: none; }
 
 <div class="app">
   <header class="bar">
-    <div class="brand"><h1>Click<b>&amp;</b>Build</h1><span>Assembly sequence planner · concept demo by <span id="author">Geronimo Schwaderer</span></span></div>
+    <div class="brand"><h1>Sequence <b>Planner</b></h1><span>Assembly sequences from LDraw models · concept demo by <a id="author" href="https://github.com/gerdschwaderer" target="_blank" rel="noopener">gerdschwaderer</a></span></div>
     <button class="btn" id="open" type="button" title="Open an .ldr or .mpd file">Open model…</button>
     <select class="btn" id="sample" aria-label="Built-in model">
+      <option value="" id="pickOpt" selected disabled>Sample files…</option>
       <option value="75895_porsche.mpd">Porsche 911 Turbo (75895)</option>
       <option value="21011_brandenburg_gate.mpd">Brandenburg Gate (21011)</option>
       <option value="40380_sheep.mpd">Sheep (40380)</option>
-      <option value="" id="ownOpt" disabled hidden>Your file</option>
     </select>
     <button class="btn" id="noteBtn" type="button" title="Pin a note to a part (N)">Add note</button>
     <button class="btn rec" id="recBtn" type="button" title="Record the viewport to a video (R)"><span class="dot"></span><span id="recTxt">Record</span></button>
@@ -196,6 +207,10 @@ input[type=file] { display: none; }
         <div class="busy" id="busy" hidden><div class="txt"><span id="busyTxt">Loading</span><span id="busyPct"></span></div><div class="meter"><i id="busyBar"></i></div></div>
         <div class="hint" id="pickHint" hidden>Click a part to pin a note · Esc to cancel</div>
         <div class="drop" id="drop" hidden>Drop .ldr / .mpd here</div>
+        <div class="start" id="start"><p><b>Open an LDraw model</b> (.ldr or .mpd) with <b>Open model…</b>, drop it here, or pick one of the sample files.</p>
+          <p>Free models: <a href="https://library.ldraw.org/omr" target="_blank" rel="noopener">LDraw Official Model Repository</a>. Up to 1,000 parts.</p></div>
+        <button class="zoomall" id="zoomAll" type="button" title="Show the whole model (F)">Zoom all</button>
+        <canvas class="gizmo" id="gizmo" width="96" height="112" title="Standard views: click an axis end (Front, Top, Right; hollow dots = Back, Bottom, Left), the centre for the 3D view"></canvas>
         <div class="banner" id="banner" hidden><p id="bannerTxt"></p><button type="button" id="bannerX" aria-label="Close">×</button></div>
       </div>
       <div class="strip" id="strip" aria-label="Parts in build order"></div>
@@ -223,11 +238,14 @@ input[type=file] { display: none; }
         </dl>
         <p class="kinds" id="kinds"></p>
         <p class="kinds" id="credit" hidden></p>
+        <p class="kinds">More models: <a href="https://library.ldraw.org/omr" target="_blank" rel="noopener">LDraw model repository</a></p>
         <div class="sel" id="rootSel" hidden><span>Sub-model</span><select id="root"></select></div>
       </section>
       <section>
         <h2>Plan</h2>
-        <div class="chips" id="chips"><span class="empty">Planning…</span></div>
+        <div class="chips" id="chips"><span class="empty">No model loaded.</span></div>
+        <p class="kinds"><button class="linkbtn" id="savePlan" type="button" disabled>Save plan</button> · <button class="linkbtn" id="loadPlan" type="button">Load plan</button> <span id="planMsg"></span></p>
+        <input type="file" id="planFile" accept=".json" hidden>
       </section>
       <section>
         <h2>Steps</h2>
@@ -287,6 +305,7 @@ const camera = new THREE.PerspectiveCamera(35, 1, 1, 20000);
 camera.position.set(-380, 260, 420);
 const controls = new OrbitControls(camera, glCanvas);
 controls.enableDamping = true;
+controls.zoomToCursor = true;    // wheel zooms toward the mouse pointer, not the model centre
 scene.add(new THREE.HemisphereLight(0xffffff, 0x8a8f99, 1.6));
 const sun = new THREE.DirectionalLight(0xffffff, 1.7); sun.position.set(-300, 600, 400); scene.add(sun);
 const fill = new THREE.DirectionalLight(0xffffff, 0.6); fill.position.set(400, 200, -300); scene.add(fill);
@@ -382,13 +401,67 @@ function buildMeshes() {
   const size = Math.ceil(r * 3 / 20) * 20;
   grid = new THREE.GridHelper(size, size / 20); grid.position.set(c.x, box.min.y - 0.5, c.z);
   grid.material.transparent = true; grid.material.opacity = 0.5; scene.add(grid); applyTheme();
-  controls.target.copy(c);
-  camera.position.copy(c).add(new THREE.Vector3(-1.1, 0.75, 1.25).multiplyScalar(r * 1.25));
-  camera.near = r / 50; camera.far = r * 50; camera.updateProjectionMatrix();
+  modelBox = box;
+  fitView();
   arrow.setLength(r * 0.22, r * 0.06, r * 0.035);
   modelRadius = r;
 }
-let modelRadius = 200;
+let modelRadius = 200, modelBox = null;
+function fitView() {     // frame the whole model (F)
+  if (!modelBox) return;
+  const c = modelBox.getCenter(new THREE.Vector3()), s = modelBox.getSize(new THREE.Vector3()), r = Math.max(s.x, s.y, s.z);
+  controls.target.copy(c);
+  camera.position.copy(c).add(new THREE.Vector3(-1.1, 0.75, 1.25).multiplyScalar(r * 1.25));
+  controls.minDistance = r * 0.02; controls.maxDistance = r * 6;   // can't zoom the model out of sight
+}
+$("zoomAll").onclick = fitView;
+
+// ---------------------------------------------------------------- view tripod: click for standard views
+const gz = $("gizmo"), gzc = gz.getContext("2d");
+const GZ_AXES = [
+  { v: [0, 0, 1], name: "Front", tag: "Front", col: "#3d6fd6" }, { v: [0, 0, -1], name: "Back", col: "#3d6fd6" },
+  { v: [1, 0, 0], name: "Right", tag: "Right", col: "#d64545" }, { v: [-1, 0, 0], name: "Left", col: "#d64545" },
+  { v: [0, 1, 0], name: "Top", tag: "Top", col: "#2f9a4a" }, { v: [0, -1, 0], name: "Bottom", col: "#2f9a4a" },
+];
+let gzHits = [], gzHover = null;
+function drawGizmo() {
+  const dpr = Math.min(2, window.devicePixelRatio || 1), W = 96, H = 112;
+  if (gz.width !== W * dpr) { gz.width = W * dpr; gz.height = H * dpr; }
+  const c = gzc; c.setTransform(dpr, 0, 0, dpr, 0, 0); c.clearRect(0, 0, W, H);
+  const cx = 48, cy = 48, R = 30, inv = camera.quaternion.clone().invert();
+  c.fillStyle = css("--panel"); c.globalAlpha = 0.85; c.beginPath(); c.arc(cx, cy, 46, 0, 7); c.fill(); c.globalAlpha = 1;
+  gzHits = GZ_AXES.map((a) => { const p = new THREE.Vector3(...a.v).applyQuaternion(inv); return { a, x: cx + p.x * R, y: cy - p.y * R, z: p.z }; });
+  for (const h of [...gzHits].sort((p, q) => p.z - q.z)) {
+    const pos = !!h.a.tag, hot = gzHover === h.a;
+    if (pos) { c.strokeStyle = h.a.col; c.lineWidth = 2; c.beginPath(); c.moveTo(cx, cy); c.lineTo(h.x, h.y); c.stroke(); }
+    c.beginPath(); c.arc(h.x, h.y, hot ? 8 : 6.5, 0, 7);
+    if (pos) { c.fillStyle = h.a.col; c.fill(); } else { c.fillStyle = css("--panel"); c.fill(); c.strokeStyle = h.a.col; c.lineWidth = 1.5; c.stroke(); }
+    if (pos) { c.fillStyle = "#fff"; c.font = "700 8px " + css("--f-body"); c.textAlign = "center"; c.textBaseline = "middle"; c.fillText(h.a.tag[0], h.x, h.y + 0.5); }
+  }
+  c.fillStyle = css("--fg"); c.beginPath(); c.arc(cx, cy, gzHover === "iso" ? 4.5 : 3.5, 0, 7); c.fill();
+  c.font = "500 11px " + css("--f-body"); c.textAlign = "center"; c.textBaseline = "middle"; c.fillStyle = css("--muted");
+  c.fillText(gzHover === "iso" ? "3D view" : gzHover ? gzHover.name : "", cx, 104);
+}
+function gzAt(e) {
+  const r = gz.getBoundingClientRect(), x = e.clientX - r.left, y = e.clientY - r.top;
+  if (Math.hypot(x - 48, y - 48) < 7) return "iso";
+  let best = null, bd = 11;
+  for (const h of gzHits) { const d = Math.hypot(x - h.x, y - h.y); if (d < bd || (d < bd + 0.5 && best && h.z > best.z)) { bd = d; best = h; } }
+  return best ? best.a : null;
+}
+function setView(dir) {
+  const d = camera.position.distanceTo(controls.target);
+  const v = new THREE.Vector3(...dir); if (Math.abs(v.y) > 0.99) v.z += 0.001;   // avoid the degenerate straight-down view
+  camera.position.copy(controls.target).add(v.normalize().multiplyScalar(d));
+}
+gz.addEventListener("pointermove", (e) => (gzHover = gzAt(e)));
+gz.addEventListener("pointerleave", () => (gzHover = null));
+gz.addEventListener("click", (e) => { const h = gzAt(e); if (h === "iso") setView([-1.1, 0.75, 1.25]); else if (h) setView(h.v); });
+function clipPlanes() {  // near/far follow the camera distance, so close-ups don't cut parts away
+  const d = camera.position.distanceTo(controls.target), r = modelRadius;
+  const near = Math.max(0.05, Math.min(d * 0.01, r / 50)), far = d + r * 20;
+  if (Math.abs(near - camera.near) > 1e-3 * near || Math.abs(far - camera.far) > 1e-3 * far) { camera.near = near; camera.far = far; camera.updateProjectionMatrix(); }
+}
 function setEdges(on) { for (const g of meshes) for (const ch of g.children) if (ch.userData.edge) ch.visible = on; }
 $("edges").onchange = (e) => setEdges(e.target.checked);
 
@@ -526,7 +599,7 @@ function renderStrip() {
   stripMoves.forEach(({ m, idx }, n) => {
     const b = document.createElement("button"); b.type = "button";
     const k = m.parts.length > 1 ? m.parts.slice().sort((a, c) => lib.parts.get(model.parts[c].name).tris.length - lib.parts.get(model.parts[a].name).tris.length)[0] : m.parts[0];
-    const img = document.createElement("img"); img.alt = ""; img.dataset.thumb = thumbOf(k); img.src = thumbs.get(img.dataset.thumb) || "";
+    const img = document.createElement("img"); img.alt = ""; img.dataset.thumb = thumbOf(k); const src = thumbs.get(img.dataset.thumb); if (src) img.src = src;
     const cap = document.createElement("span"); cap.className = "cap";
     cap.textContent = m.parts.length > 1 ? plan.steps[m.step].label + " (" + m.parts.length + ")" : cleanTitle(model.parts[k].title);
     const v = m.wps[m.wps.length - 2] || m.wps[0], [gl, words] = dirGlyph(V.unit(v));   // last leg: how it goes on
@@ -624,6 +697,7 @@ document.addEventListener("keydown", (e) => {
   else if (e.key === "n" || e.key === "N") $("noteBtn").click();
   else if (e.key === "r" || e.key === "R") $("recBtn").click();
   else if (e.key === "Escape") stopPicking();
+  else if (e.key === "f" || e.key === "F") fitView();
 });
 
 // ---------------------------------------------------------------- notes: pin to a part
@@ -643,6 +717,14 @@ glCanvas.addEventListener("pointerup", (e) => {
   const lp = hit.point.clone().applyMatrix4(inv);
   stopPicking();
   openEditor(e.clientX - r.left, e.clientY - r.top, { part: k, local: [lp.x, lp.y, lp.z], step: curStep() });
+});
+glCanvas.addEventListener("dblclick", (e) => {   // centre the view on the clicked part
+  const r = glCanvas.getBoundingClientRect();
+  ray.setFromCamera(new THREE.Vector2(((e.clientX - r.left) / r.width) * 2 - 1, -((e.clientY - r.top) / r.height) * 2 + 1), camera);
+  const hit = ray.intersectObjects(meshes.filter((g) => g.visible).map((g) => g.children[0]), false)[0];
+  if (!hit) return;
+  const shift = hit.point.clone().sub(controls.target);
+  controls.target.add(shift); camera.position.add(shift);
 });
 function openEditor(x, y, draft) {
   const box = document.createElement("div"); box.className = "noteedit";
@@ -677,9 +759,9 @@ function drawOverlay(active) {
   // wordmark
   c.font = "700 18px " + css("--f-display");
   c.fillStyle = fg; c.textBaseline = "middle";
-  c.fillText("Click", 16, 24); let x = 16 + c.measureText("Click").width + 2;
-  const aw = c.measureText("&").width + 8; c.fillStyle = ink; roundRect(c, x, 13, aw, 22, 3); c.fill();
-  c.fillStyle = accent; c.fillText("&", x + 4, 24); c.fillStyle = fg; c.fillText("Build", x + aw + 2, 24);
+  c.fillText("Sequence", 16, 24); const x = 16 + c.measureText("Sequence ").width;
+  const aw = c.measureText("Planner").width + 8; c.fillStyle = ink; roundRect(c, x, 13, aw, 22, 3); c.fill();
+  c.fillStyle = accent; c.fillText("Planner", x + 4, 24);
   c.font = "500 11px " + css("--f-body"); c.fillStyle = muted; c.fillText("by " + $("author").textContent, 16, 46);
   if (!plan) { c.restore(); return; }
   // caption: step, label, difficulty
@@ -768,8 +850,18 @@ function showRec() {
   $("recModal").hidden = false;
 }
 $("recDiscard").onclick = () => { $("recModal").hidden = true; URL.revokeObjectURL($("recVideo").src); recBlob = null; };
+async function saveFile(name, blob, msgEl) {   // claude.ai download capability, or a normal browser download
+  if (downloads) {
+    try { await downloads.save({ filename: name, data: blob }); msgEl.textContent = "Saved as " + name; }
+    catch (e) { msgEl.textContent = e && e.code === "declined" ? "Not saved." : "Saving is not available here."; }
+  } else {
+    const a = document.createElement("a"); a.href = URL.createObjectURL(blob); a.download = name; document.body.appendChild(a); a.click(); a.remove();
+    setTimeout(() => URL.revokeObjectURL(a.href), 5000);
+    msgEl.textContent = "Download started: " + name;
+  }
+}
 $("recSave").onclick = async () => {
-  const name = "click-build-" + (model ? model.rootTitle.replace(/\.(ldr|mpd)$/i, "").replace(/[^a-z0-9]+/gi, "-").toLowerCase() : "build") + "." + recExt;
+  const name = "sequence-planner-" + (model ? model.rootTitle.replace(/\.(ldr|mpd)$/i, "").replace(/[^a-z0-9]+/gi, "-").toLowerCase() : "build") + "." + recExt;
   if (downloads) {
     try { await downloads.save({ filename: name, data: recBlob }); $("recMsg").textContent = "Saved as " + name; }
     catch (e) { $("recMsg").textContent = e && e.code === "declined" ? "Not saved." : "Saving is not available here. Open the page in a browser to save the video."; }
@@ -798,20 +890,22 @@ async function handle(m) {
       (m.groups.length > 1 ? " · " + (m.groups.length - 1) + " loose group(s) not attached" : "");
   }
   else if (m.type === "plan") onPlan(m.plan, m.ms);
+  else if (m.type === "warn") banner(m.text);
   else if (m.type === "error") { busy(null); banner(m.text + (m.missing && m.missing.length ? " Unknown parts: " + m.missing.slice(0, 12).map((x) => x[0]).join(", ") : ""), true); }
 };
-function loadFiles(list, rootName) {
+function loadFiles(list, rootName, saved) {
   files.current = list;
   // credit the model's author and licence as given in the file (LDraw OMR files are CCAL 2.0)
   const head = list.map((f) => f.text).join("\n");
   const au = head.match(/^0 Author:\s*(.+?)(\s*\[.*\])?\s*$/m), li = head.match(/^0 !LICENSE\s+(.+?)\s*(:.*)?$/m);
   $("credit").hidden = !au;
   $("credit").textContent = au ? "Model file by " + au[1] + (li ? " · " + li[1].replace(/^Redistributable under\s*/i, "") : "") : "";
-  plan = null; timeline = []; pause(); banner(null);
+  plan = null; timeline = []; pause(); banner(null); $("start").hidden = true;
   $("chips").innerHTML = '<span class="empty">Planning…</span>'; $("steps").textContent = ""; $("strip").textContent = ""; $("marks").textContent = ""; $("fSteps").textContent = "–";
   thumbQueue.length = 0; for (const [k, v] of thumbs) if (!v) thumbs.delete(k);
   busy("Reading model", 0);
-  worker.postMessage({ type: "plan", files: list, root: rootName });
+  $("savePlan").disabled = true; $("planMsg").textContent = "";
+  worker.postMessage({ type: "plan", files: list, root: rootName, saved });
 }
 async function setModel(m) {
   await libReady;
@@ -831,13 +925,14 @@ async function setModel(m) {
 }
 $("root").onchange = (e) => files.current && loadFiles(files.current, e.target.value);
 function onPlan(p, ms) {
-  plan = p; busy(null); window.__planMs = ms;
+  plan = p; busy(null); window.__planMs = ms; $("savePlan").disabled = false;
   $("fSteps").textContent = p.steps.length;
   notes = notes.filter((n) => n.step < p.steps.length && n.part < model.parts.length);
   buildTimeline(); renderSteps(); renderChips(); renderNotes(); renderStrip(); renderMarks();
   t = tTotal;     // open on the finished model; Play builds it from the first part
   $("busyTxt").textContent = "";
   const unsolved = p.unclean.length;
+  if (/^Large model/.test($("bannerTxt").textContent)) banner(null);
   if (unsolved && $("banner").hidden) banner(unsolved + (unsolved > 1 ? " parts" : " part") + " could not go on along a straight or simple path and " + (unsolved > 1 ? "are" : "is") +
     " flagged \u201cnot solved\u201d (red marks on the timeline), e.g. " + p.unclean[0].unit + ": " + p.unclean[0].reason + ".");
 }
@@ -847,8 +942,25 @@ async function loadSample() {
   loadFiles([{ name, text }]);
 }
 $("sample").onchange = loadSample;
+// save / load a finished plan, so a long planning run survives a reload
+$("savePlan").onclick = () => {
+  if (!plan || !files.current) return;
+  const data = { app: "sequence-planner", version: 1, files: files.current, root: model.root, connections: conns, plan, ms: window.__planMs };
+  const nm = "plan-" + model.rootTitle.replace(/\.(ldr|mpd)$/i, "").replace(/[^a-z0-9]+/gi, "-").toLowerCase() + ".json";
+  saveFile(nm, new Blob([JSON.stringify(data)], { type: "application/json" }), $("planMsg"));
+};
+$("loadPlan").onclick = () => $("planFile").click();
+$("planFile").onchange = async (e) => {
+  const f = e.target.files[0]; e.target.value = "";
+  if (!f) return;
+  let d = null;
+  try { d = JSON.parse(await f.text()); } catch { d = null; }
+  if (!d || d.app !== "sequence-planner" || !d.plan || !d.files) { banner("This is not a saved plan from this page.", true); return; }
+  $("sample").value = "";
+  loadFiles(d.files, d.root, { connections: d.connections, plan: d.plan, ms: d.ms });
+};
 $("open").onclick = () => $("file").click();
-$("file").onchange = async (e) => { const fl = [...e.target.files]; if (fl.length) { $("ownOpt").hidden = false; $("sample").value = ""; } if (fl.length) loadFiles(await Promise.all(fl.map(async (f) => ({ name: f.name, text: await f.text() })))); e.target.value = ""; };
+$("file").onchange = async (e) => { const fl = [...e.target.files]; if (fl.length) $("sample").value = ""; if (fl.length) loadFiles(await Promise.all(fl.map(async (f) => ({ name: f.name, text: await f.text() })))); e.target.value = ""; };
 let dragDepth = 0;
 window.addEventListener("dragenter", (e) => { e.preventDefault(); dragDepth++; $("drop").hidden = false; });
 window.addEventListener("dragleave", () => { if (--dragDepth <= 0) { dragDepth = 0; $("drop").hidden = true; } });
@@ -857,7 +969,7 @@ window.addEventListener("drop", async (e) => {
   e.preventDefault(); dragDepth = 0; $("drop").hidden = true;
   const fl = [...(e.dataTransfer.files || [])].filter((f) => /\.(ldr|mpd|l3b|dat|txt)$/i.test(f.name));
   if (!fl.length) { banner("Drop an LDraw .ldr or .mpd file.", true); return; }
-  $("ownOpt").hidden = false; $("sample").value = "";
+  $("sample").value = "";
   loadFiles(await Promise.all(fl.map(async (f) => ({ name: f.name, text: await f.text() }))));
 });
 
@@ -869,7 +981,7 @@ function frame(now) {
     t += dt * speed;
     if (t >= tTotal) { t = tTotal; pause(); if (recorder && recAutoStop) setTimeout(stopRec, 1200); }
   }
-  controls.update();
+  controls.update(); clipPlanes(); drawGizmo();
   const active = pose();
   renderer.render(scene, camera);
   drawOverlay(active);
@@ -891,7 +1003,6 @@ function frame(now) {
 }
 resize();
 requestAnimationFrame(frame);
-loadSample();
 </script>
 
 </body></html>
