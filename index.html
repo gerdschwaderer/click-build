@@ -1,0 +1,897 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="description" content="Click&amp;Build: drop an LDraw model, the browser finds its joints, plans the assembly sequence and plays it in 3D.">
+<style>:root{color-scheme:light;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}
+body{margin:0;font:14px system-ui,-apple-system,"Segoe UI",sans-serif}img{max-width:100%}[hidden]{display:none!important}</style>
+</head><body>
+<title>Click&amp;Build</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&family=IBM+Plex+Sans+Condensed:wght@500;600;700&family=IBM+Plex+Sans:wght@400;500;600&display=swap">
+<style>
+/* Layout: one-screen workbench. Top bar, 3D stage with transport strip underneath, side panel with plan + notes. Stacks on phones. */
+:root {
+  --bg: #eef0f2; --panel: #f9fafb; --line: #d5dade; --fg: #1b2026; --muted: #5d6670;
+  --stage: #e4e7ea; --accent: #f2b705; --accent-ink: #1b2026; --focus: #2563c9;
+  --ok: #2f8f5b; --warn: #b7791f; --bad: #c2412d; --rec: #d93025;
+  --chip: #e7eaed;
+  --f-display: "IBM Plex Sans Condensed", "Arial Narrow", system-ui, sans-serif;
+  --f-body: "IBM Plex Sans", system-ui, -apple-system, "Segoe UI", sans-serif;
+  --f-mono: "IBM Plex Mono", ui-monospace, "SFMono-Regular", Menlo, monospace;
+}
+@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) {
+  --bg: #15181c; --panel: #1c2026; --line: #2e343c; --fg: #e6e9ec; --muted: #9aa3ad;
+  --stage: #20252b; --accent: #f5c02a; --accent-ink: #15181c; --focus: #6ea2ff;
+  --ok: #4cb37c; --warn: #d9a03f; --bad: #e46a55; --rec: #ff5a4f; --chip: #272c33; color-scheme: dark } }
+:root[data-theme="dark"] {
+  --bg: #15181c; --panel: #1c2026; --line: #2e343c; --fg: #e6e9ec; --muted: #9aa3ad;
+  --stage: #20252b; --accent: #f5c02a; --accent-ink: #15181c; --focus: #6ea2ff;
+  --ok: #4cb37c; --warn: #d9a03f; --bad: #e46a55; --rec: #ff5a4f; --chip: #272c33; color-scheme: dark }
+
+[hidden] { display: none !important; }
+html, body { height: 100%; }
+body { background: var(--bg); color: var(--fg); font-family: var(--f-body); font-size: 14px; }
+* { box-sizing: border-box; }
+button, select, input { font: inherit; color: inherit; }
+:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
+
+.app { height: 100%; display: grid; grid-template-rows: auto 1fr; }
+header.bar {
+  display: flex; align-items: center; gap: 12px; flex-wrap: wrap;
+  padding-block: 10px; padding-left: max(16px, env(safe-area-inset-left, 0px)); padding-right: max(16px, env(safe-area-inset-right, 0px));
+  border-bottom: 1px solid var(--line); background: var(--panel);
+}
+.brand { display: flex; align-items: baseline; gap: 10px; margin-right: auto; min-width: 0; }
+.brand h1 { font-family: var(--f-display); font-weight: 700; font-size: 22px; letter-spacing: 0.01em; margin: 0; }
+.brand h1 b { color: var(--accent); background: var(--accent-ink); padding: 0 4px; border-radius: 3px; margin: 0 1px; font-weight: 700; }
+.brand span { color: var(--muted); font-size: 13px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.btn { display: inline-flex; align-items: center; gap: 6px; height: 34px; padding: 0 12px; border-radius: 6px;
+  border: 1px solid var(--line); background: var(--bg); cursor: pointer; white-space: nowrap; }
+.btn:hover { border-color: var(--muted); }
+.btn.primary { background: var(--accent); color: var(--accent-ink); border-color: transparent; font-weight: 600; }
+.btn.rec { color: var(--rec); font-weight: 600; }
+.btn.rec .dot { width: 10px; height: 10px; border-radius: 50%; background: var(--rec); }
+.btn.rec.on { background: var(--rec); color: #fff; border-color: transparent; }
+.btn.rec.on .dot { background: #fff; animation: blink 1s steps(2) infinite; }
+.btn[disabled] { opacity: .45; cursor: default; }
+@keyframes blink { 50% { opacity: .2; } }
+
+.work { display: grid; grid-template-columns: minmax(0, 1fr) 340px; min-height: 0; }
+.stagecol { display: grid; grid-template-rows: minmax(0, 1fr) auto auto; min-height: 0; min-width: 0; }
+.strip { display: flex; gap: 6px; overflow-x: auto; border-top: 1px solid var(--line); background: var(--panel);
+  padding-block: 8px; padding-left: max(16px, env(safe-area-inset-left, 0px)); padding-right: 16px; scrollbar-width: thin; }
+.strip button { flex: 0 0 auto; width: 84px; display: grid; gap: 2px; justify-items: center; padding: 4px 4px 5px; border-radius: 6px;
+  border: 1px solid var(--line); background: var(--bg); cursor: pointer; position: relative; }
+.strip button.done { opacity: .5; }
+.strip button.cur { border-color: var(--accent); box-shadow: 0 0 0 2px var(--accent); opacity: 1; }
+.strip button.sub { border-style: dashed; }
+.strip img { width: 64px; height: 52px; object-fit: contain; }
+.strip .cap { font-size: 11px; line-height: 1.2; width: 100%; text-align: center; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.strip .dir { position: absolute; top: 3px; right: 4px; font-size: 13px; font-weight: 700; color: var(--accent-ink); background: var(--accent);
+  border-radius: 4px; padding: 0 4px; line-height: 16px; }
+.strip .dir.warn { background: var(--warn); color: #fff; } .strip .dir.bad { background: var(--bad); color: #fff; }
+.strip .n { position: absolute; top: 3px; left: 5px; font-family: var(--f-mono); font-size: 10px; color: var(--muted); }
+.scrubwrap { flex: 1; min-width: 140px; position: relative; display: grid; }
+.marks { position: relative; height: 6px; margin: 0 8px; }
+.marks i { position: absolute; top: 0; width: 3px; height: 6px; border-radius: 1px; background: var(--warn); transform: translateX(-1px); }
+.marks i.bad { background: var(--bad); width: 4px; }
+.stage { position: relative; background: var(--stage); min-height: 0; overflow: hidden; }
+.stage canvas { position: absolute; inset: 0; width: 100%; height: 100%; display: block; }
+#overlay { pointer-events: none; }
+.stage.picking canvas#gl { cursor: crosshair; }
+
+.busy { position: absolute; left: 50%; top: 18px; transform: translateX(-50%); width: min(420px, calc(100% - 32px));
+  background: var(--panel); border: 1px solid var(--line); border-radius: 8px; padding: 10px 12px; display: grid; gap: 6px; }
+.busy .txt { font-size: 13px; display: flex; justify-content: space-between; gap: 8px; }
+.busy .txt span:last-child { font-family: var(--f-mono); color: var(--muted); font-variant-numeric: tabular-nums; }
+.meter { height: 4px; background: var(--chip); border-radius: 2px; overflow: hidden; }
+.meter i { display: block; height: 100%; width: 0; background: var(--accent); transition: width .2s; }
+
+.drop { position: absolute; inset: 12px; border: 2px dashed var(--accent); border-radius: 10px; display: grid; place-items: center;
+  background: color-mix(in srgb, var(--stage) 85%, transparent); font-family: var(--f-display); font-size: 22px; font-weight: 600; }
+.banner { position: absolute; left: 12px; right: 12px; bottom: 12px; background: var(--panel); border: 1px solid var(--line);
+  border-left: 4px solid var(--warn); border-radius: 6px; padding: 10px 12px; font-size: 13px; display: flex; gap: 10px; align-items: start; }
+.banner.err { border-left-color: var(--bad); }
+.banner p { margin: 0; flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.banner button { border: 0; background: none; cursor: pointer; color: var(--muted); font-size: 18px; line-height: 1; }
+
+.noteedit { position: absolute; display: grid; gap: 6px; width: 240px; background: var(--panel); border: 1px solid var(--line);
+  border-radius: 8px; padding: 8px; box-shadow: 0 6px 24px rgb(0 0 0 / .18); }
+.noteedit textarea { width: 100%; min-height: 64px; resize: vertical; border: 1px solid var(--line); border-radius: 4px;
+  background: var(--bg); color: var(--fg); font: inherit; padding: 6px; }
+.noteedit .row { display: flex; gap: 6px; justify-content: flex-end; }
+.noteedit .btn { height: 28px; padding: 0 10px; }
+.hint { position: absolute; left: 50%; top: 14px; transform: translateX(-50%); background: var(--accent); color: var(--accent-ink);
+  border-radius: 999px; padding: 6px 14px; font-weight: 600; font-size: 13px; white-space: nowrap; }
+
+.transport { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; border-top: 1px solid var(--line); background: var(--panel);
+  padding-block: 8px; padding-left: max(16px, env(safe-area-inset-left, 0px)); padding-right: 16px; }
+.tbtn { width: 36px; height: 34px; display: grid; place-items: center; border-radius: 6px; border: 1px solid var(--line); background: var(--bg); cursor: pointer; }
+.tbtn.play { width: 44px; background: var(--accent); color: var(--accent-ink); border-color: transparent; }
+.tbtn svg { width: 16px; height: 16px; fill: currentColor; }
+#scrub { width: 100%; accent-color: var(--accent); margin: 0; }
+.stepno { font-family: var(--f-mono); font-variant-numeric: tabular-nums; font-size: 13px; min-width: 92px; text-align: right; }
+.transport select { height: 34px; border-radius: 6px; border: 1px solid var(--line); background: var(--bg); padding: 0 6px; }
+.transport label { display: inline-flex; gap: 6px; align-items: center; color: var(--muted); font-size: 13px; }
+
+aside.panel { border-left: 1px solid var(--line); background: var(--panel); overflow-y: auto; min-height: 0;
+  padding-block: 14px; padding-left: 16px; padding-right: max(16px, env(safe-area-inset-right, 0px)); display: grid; align-content: start; gap: 18px; }
+.panel h2 { font-family: var(--f-display); font-size: 13px; font-weight: 600; text-transform: uppercase; letter-spacing: .08em; color: var(--muted); margin: 0 0 8px; }
+.model-name { font-family: var(--f-display); font-size: 20px; font-weight: 600; margin: 0 0 6px; text-wrap: balance; overflow-wrap: anywhere; }
+.facts { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; margin: 0; }
+.facts div { background: var(--bg); border: 1px solid var(--line); border-radius: 6px; padding: 6px 8px; }
+.facts dt { font-size: 11px; color: var(--muted); text-transform: uppercase; letter-spacing: .06em; }
+.facts dd { margin: 0; font-family: var(--f-mono); font-size: 18px; font-variant-numeric: tabular-nums; }
+.kinds { font-size: 12px; color: var(--muted); margin: 8px 0 0; line-height: 1.5; }
+.chips { display: flex; flex-wrap: wrap; gap: 6px; }
+.chip { display: inline-flex; align-items: center; gap: 6px; padding: 2px 8px; border-radius: 999px; background: var(--chip); font-size: 12px; white-space: nowrap; }
+.chip i { width: 8px; height: 8px; border-radius: 50%; background: var(--ok); }
+.chip.warn i { background: var(--warn); } .chip.bad i { background: var(--bad); }
+.sel { display: flex; gap: 8px; align-items: center; font-size: 13px; margin-top: 8px; }
+.sel select { flex: 1; min-width: 0; height: 30px; border-radius: 6px; border: 1px solid var(--line); background: var(--bg); }
+
+ol.steps { list-style: none; margin: 0; padding: 0; display: grid; gap: 2px; max-height: 42vh; overflow-y: auto; }
+ol.steps li button { width: 100%; display: grid; grid-template-columns: 34px 1fr auto; gap: 8px; align-items: center; text-align: left;
+  padding: 6px 8px; border-radius: 6px; border: 1px solid transparent; background: none; cursor: pointer; }
+ol.steps li button:hover { background: var(--bg); }
+ol.steps li.cur button { background: var(--bg); border-color: var(--accent); }
+ol.steps .n { font-family: var(--f-mono); color: var(--muted); font-variant-numeric: tabular-nums; font-size: 12px; }
+ol.steps .lbl { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+ol.steps .lbl small { color: var(--muted); margin-left: 4px; }
+.tag { font-size: 11px; padding: 1px 6px; border-radius: 4px; background: var(--chip); white-space: nowrap; }
+.tag.warn { color: var(--warn); } .tag.bad { color: var(--bad); font-weight: 600; }
+
+ul.notes { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; }
+ul.notes li { display: grid; grid-template-columns: auto 1fr auto; gap: 8px; align-items: start; background: var(--bg);
+  border: 1px solid var(--line); border-radius: 6px; padding: 6px 8px; font-size: 13px; }
+ul.notes li .n { font-family: var(--f-mono); color: var(--muted); font-size: 12px; }
+ul.notes li p { margin: 0; overflow-wrap: anywhere; }
+ul.notes li button { border: 0; background: none; color: var(--muted); cursor: pointer; font-size: 16px; line-height: 1; }
+.empty { color: var(--muted); font-size: 13px; margin: 0; line-height: 1.5; }
+details.how { font-size: 13px; line-height: 1.55; color: var(--muted); }
+details.how summary { cursor: pointer; color: var(--fg); font-weight: 500; }
+details.how p { margin: 8px 0 0; max-width: 65ch; }
+
+.modal { position: fixed; inset: 0; background: rgb(0 0 0 / .5); display: grid; place-items: center; z-index: 20;
+  padding-left: max(16px, env(safe-area-inset-left, 0px)); padding-right: max(16px, env(safe-area-inset-right, 0px)); }
+.modal .card { background: var(--panel); border-radius: 10px; padding: 16px; width: min(720px, 100%); display: grid; gap: 12px; }
+.modal video { width: 100%; max-height: 60vh; background: #000; border-radius: 6px; }
+.modal .row { display: flex; gap: 8px; justify-content: flex-end; flex-wrap: wrap; align-items: center; }
+.modal .msg { margin-right: auto; font-size: 13px; color: var(--muted); }
+input[type=file] { display: none; }
+
+@media (max-width: 860px) {
+  .app { height: auto; min-height: 100%; }
+  .work { grid-template-columns: minmax(0, 1fr); }
+  .stagecol { grid-template-rows: 62vh auto auto; }
+  aside.panel { border-left: 0; border-top: 1px solid var(--line); }
+  ol.steps { max-height: 320px; }
+  .brand span { display: none; }
+}
+@media (prefers-reduced-motion: reduce) { .btn.rec.on .dot { animation: none; } .meter i { transition: none; } }
+</style>
+
+<div class="app">
+  <header class="bar">
+    <div class="brand"><h1>Click<b>&amp;</b>Build</h1><span>Assembly sequence planner · concept demo by <span id="author">Geronimo Schwaderer</span></span></div>
+    <button class="btn" id="open" type="button" title="Open an .ldr or .mpd file">Open model…</button>
+    <select class="btn" id="sample" aria-label="Built-in model">
+      <option value="75895_porsche.mpd">Porsche 911 Turbo (75895)</option>
+      <option value="21011_brandenburg_gate.mpd">Brandenburg Gate (21011)</option>
+      <option value="40380_sheep.mpd">Sheep (40380)</option>
+      <option value="" id="ownOpt" disabled hidden>Your file</option>
+    </select>
+    <button class="btn" id="noteBtn" type="button" title="Pin a note to a part (N)">Add note</button>
+    <button class="btn rec" id="recBtn" type="button" title="Record the viewport to a video (R)"><span class="dot"></span><span id="recTxt">Record</span></button>
+    <input type="file" id="file" accept=".ldr,.mpd,.l3b,.dat,.txt" multiple>
+  </header>
+
+  <div class="work">
+    <div class="stagecol">
+      <div class="stage" id="stage">
+        <canvas id="gl"></canvas>
+        <canvas id="overlay"></canvas>
+        <div class="busy" id="busy" hidden><div class="txt"><span id="busyTxt">Loading</span><span id="busyPct"></span></div><div class="meter"><i id="busyBar"></i></div></div>
+        <div class="hint" id="pickHint" hidden>Click a part to pin a note · Esc to cancel</div>
+        <div class="drop" id="drop" hidden>Drop .ldr / .mpd here</div>
+        <div class="banner" id="banner" hidden><p id="bannerTxt"></p><button type="button" id="bannerX" aria-label="Close">×</button></div>
+      </div>
+      <div class="strip" id="strip" aria-label="Parts in build order"></div>
+      <div class="transport">
+        <button class="tbtn" id="first" type="button" title="Back to start (Home)" aria-label="Back to start"><svg viewBox="0 0 16 16"><path d="M3 2h2v12H3zM14 2v12L6 8z"/></svg></button>
+        <button class="tbtn" id="prev" type="button" title="Previous step (←)" aria-label="Previous step"><svg viewBox="0 0 16 16"><path d="M12 2v12L4 8z"/></svg></button>
+        <button class="tbtn play" id="play" type="button" title="Play / pause (Space)" aria-label="Play"><svg viewBox="0 0 16 16" id="playIcon"><path d="M4 2l10 6-10 6z"/></svg></button>
+        <button class="tbtn" id="next" type="button" title="Next step (→)" aria-label="Next step"><svg viewBox="0 0 16 16"><path d="M4 2v12l8-6z"/></svg></button>
+        <div class="scrubwrap"><input type="range" id="scrub" min="0" max="1000" value="1000" step="1" aria-label="Timeline"><div class="marks" id="marks" title="Flagged steps: amber = special move, red = not solved"></div></div>
+        <span class="stepno" id="stepNo">–</span>
+        <select id="speed" aria-label="Speed"><option value="0.5">0.5×</option><option value="1" selected>1×</option><option value="2">2×</option><option value="4">4×</option></select>
+        <label><input type="checkbox" id="allNotes"> All notes</label>
+        <label><input type="checkbox" id="edges" checked> Outlines</label>
+      </div>
+    </div>
+
+    <aside class="panel">
+      <section>
+        <h2>Model</h2>
+        <p class="model-name" id="modelName">–</p>
+        <dl class="facts">
+          <div><dt>Parts</dt><dd id="fParts">–</dd></div>
+          <div><dt>Joints</dt><dd id="fJoints">–</dd></div>
+          <div><dt>Steps</dt><dd id="fSteps">–</dd></div>
+        </dl>
+        <p class="kinds" id="kinds"></p>
+        <p class="kinds" id="credit" hidden></p>
+        <div class="sel" id="rootSel" hidden><span>Sub-model</span><select id="root"></select></div>
+      </section>
+      <section>
+        <h2>Plan</h2>
+        <div class="chips" id="chips"><span class="empty">Planning…</span></div>
+      </section>
+      <section>
+        <h2>Steps</h2>
+        <ol class="steps" id="steps"></ol>
+      </section>
+      <section>
+        <h2>Notes</h2>
+        <ul class="notes" id="notes"></ul>
+        <p class="empty" id="notesEmpty">Pause, press <b>Add note</b> and click a part. A note shows during its step and goes into the recording.</p>
+      </section>
+      <section>
+        <details class="how">
+          <summary>How the plan is made</summary>
+          <p>The app reads the part placements from the file and finds every joint from the part geometry itself: studs in any direction, axles and pins in holes, tyres on rims, a seated figure.</p>
+          <p>It then takes the model apart in the browser. Each part or sub-assembly leaves along its joint axis, and its whole path is swept through a 1 LDU grid (0.4 mm) so it may not cross anything still in place. A part held by studs may only leave straight along the stud axis. The reverse of that order is the build. Sub-models in the file are built aside first and then put on as one piece.</p>
+          <p>When no straight path is free it tries an L-shaped path, moving one neighbour aside, or pressing a wheel on. Anything still blocked is flagged as not solved instead of hidden.</p>
+        </details>
+      </section>
+    </aside>
+  </div>
+</div>
+
+<div class="modal" id="recModal" hidden>
+  <div class="card">
+    <video id="recVideo" controls playsinline></video>
+    <div class="row"><span class="msg" id="recMsg"></span>
+      <button class="btn" id="recDiscard" type="button">Discard</button>
+      <button class="btn primary" id="recSave" type="button">Save video</button></div>
+  </div>
+</div>
+
+<script src="core.js"></script>
+<script type="importmap">
+{ "imports": {
+  "three": "https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js",
+  "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/"
+} }
+</script>
+<script type="module">
+import * as THREE from "three";
+import { OrbitControls } from "three/addons/controls/OrbitControls.js";
+import { toCreasedNormals } from "three/addons/utils/BufferGeometryUtils.js";
+
+const $ = (id) => document.getElementById(id);
+const V = CB.vec;
+const css = (name) => getComputedStyle(document.documentElement).getPropertyValue(name).trim();
+const cleanTitle = (t) => (t || "").replace(/^[~_]+/, "").replace(/\s*\(Obsolete\)/i, "").replace(/\s+/g, " ").trim();
+const store = { get(k) { try { return localStorage.getItem(k); } catch { return null; } }, set(k, v) { try { localStorage.setItem(k, v); } catch {} } };
+
+// ---------------------------------------------------------------- three.js stage
+const stageEl = $("stage"), glCanvas = $("gl"), overlay = $("overlay"), octx = overlay.getContext("2d");
+const renderer = new THREE.WebGLRenderer({ canvas: glCanvas, antialias: true, preserveDrawingBuffer: true });
+renderer.setPixelRatio(Math.min(2, window.devicePixelRatio || 1));
+renderer.outputColorSpace = THREE.SRGBColorSpace;
+const scene = new THREE.Scene();
+const camera = new THREE.PerspectiveCamera(35, 1, 1, 20000);
+camera.position.set(-380, 260, 420);
+const controls = new OrbitControls(camera, glCanvas);
+controls.enableDamping = true;
+scene.add(new THREE.HemisphereLight(0xffffff, 0x8a8f99, 1.6));
+const sun = new THREE.DirectionalLight(0xffffff, 1.7); sun.position.set(-300, 600, 400); scene.add(sun);
+const fill = new THREE.DirectionalLight(0xffffff, 0.6); fill.position.set(400, 200, -300); scene.add(fill);
+const root = new THREE.Group(); root.rotation.x = Math.PI; scene.add(root);   // LDraw is -Y up
+let grid = null;
+const arrow = new THREE.ArrowHelper(new THREE.Vector3(0, 1, 0), new THREE.Vector3(), 60, 0xf2b705, 16, 10);
+arrow.visible = false; scene.add(arrow);
+arrow.line.material.depthTest = false; arrow.cone.material.depthTest = false; arrow.renderOrder = 10;
+arrow.line.material.linewidth = 2;
+
+function applyTheme() {
+  scene.background = new THREE.Color(css("--stage"));
+  if (grid) { grid.material.color = new THREE.Color(css("--line")); }
+}
+applyTheme();
+matchMedia("(prefers-color-scheme: dark)").addEventListener("change", applyTheme);
+new MutationObserver(applyTheme).observe(document.documentElement, { attributes: true, attributeFilter: ["data-theme"] });
+
+function resize() {
+  const r = stageEl.getBoundingClientRect(), dpr = renderer.getPixelRatio();
+  renderer.setSize(r.width, r.height, false);
+  overlay.width = Math.round(r.width * dpr); overlay.height = Math.round(r.height * dpr);
+  camera.aspect = r.width / Math.max(1, r.height); camera.updateProjectionMatrix();
+}
+new ResizeObserver(resize).observe(stageEl);
+
+// ---------------------------------------------------------------- state
+let lib = null, model = null, plan = null, conns = null;
+let meshes = [];                 // per part: THREE.Group (mesh + edges)
+let timeline = [], tTotal = 0, t = 0, playing = false, speed = 1;
+let notes = [], noteKey = "", picking = false;
+let recorder = null, recChunks = [], recStart = 0, recAutoStop = false;
+const files = { current: null };
+
+const busy = (text, f) => {
+  $("busy").hidden = text === null;
+  if (text !== null && text !== undefined) $("busyTxt").textContent = text;
+  if (typeof f === "number") { $("busyBar").style.width = Math.round(f * 100) + "%"; $("busyPct").textContent = Math.round(f * 100) + "%"; }
+};
+const banner = (text, err) => { $("banner").hidden = !text; $("banner").classList.toggle("err", !!err); $("bannerTxt").textContent = text || ""; };
+$("bannerX").onclick = () => banner(null);
+
+// ---------------------------------------------------------------- geometry
+function colourOf(code) {
+  const c = lib.colours[code];
+  if (c) return { rgb: "#" + c.rgb, edge: /^[0-9a-f]{6}$/i.test(c.edge) ? "#" + c.edge : "#333333", alpha: c.alpha / 255 };
+  if (code >= 0x2000000) return { rgb: "#" + (code & 0xffffff).toString(16).padStart(6, "0"), edge: "#333333", alpha: 1 };
+  return { rgb: "#9ba3ab", edge: "#333333", alpha: 1 };
+}
+const geoCache = new Map();
+function partGeometry(name, color) {
+  const k = name + "|" + color;
+  if (geoCache.has(k)) return geoCache.get(k);
+  const p = lib.parts.get(name);
+  let g = new THREE.BufferGeometry();
+  g.setAttribute("position", new THREE.BufferAttribute(p.tris, 3));
+  const cols = new Float32Array(p.tris.length), base = new THREE.Color(colourOf(color).rgb).convertSRGBToLinear();
+  const tmp = new THREE.Color();
+  for (let i = 0; i < p.tris.length / 9; i++) {
+    const code = p.cols ? p.cols[i] : 16;
+    const c = code === 16 || code === 24 ? base : tmp.set(colourOf(code).rgb).convertSRGBToLinear();
+    for (let v = 0; v < 3; v++) { cols[i * 9 + v * 3] = c.r; cols[i * 9 + v * 3 + 1] = c.g; cols[i * 9 + v * 3 + 2] = c.b; }
+  }
+  g.setAttribute("color", new THREE.BufferAttribute(cols, 3));
+  g = toCreasedNormals(g, Math.PI / 6);
+  let e = null;
+  if (p.edges) { e = new THREE.BufferGeometry(); e.setAttribute("position", new THREE.BufferAttribute(p.edges, 3)); }
+  const out = { g, e };
+  geoCache.set(k, out);
+  return out;
+}
+function buildMeshes() {
+  for (const m of meshes) root.remove(m);
+  meshes = model.parts.map((p, i) => {
+    const { g, e } = partGeometry(p.name, p.color), col = colourOf(p.color);
+    const mat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.38, metalness: 0.0, side: THREE.DoubleSide,
+      transparent: col.alpha < 1, opacity: col.alpha, depthWrite: col.alpha >= 1, emissive: 0x000000 });
+    const grp = new THREE.Group();
+    const mesh = new THREE.Mesh(g, mat); mesh.userData.part = i; grp.add(mesh);
+    if (e) { const l = new THREE.LineSegments(e, new THREE.LineBasicMaterial({ color: col.edge, transparent: true, opacity: 0.55 })); l.userData.edge = true; grp.add(l); }
+    const M = p.rot;
+    grp.matrixAutoUpdate = false;
+    grp.userData.base = new THREE.Matrix4().set(M[0], M[1], M[2], p.pos[0], M[3], M[4], M[5], p.pos[1], M[6], M[7], M[8], p.pos[2], 0, 0, 0, 1);
+    grp.matrix.copy(grp.userData.base);
+    root.add(grp);
+    return grp;
+  });
+  setEdges($("edges").checked);
+  // frame the model and put a stud-pitch grid under it
+  const box = new THREE.Box3().setFromObject(root), c = box.getCenter(new THREE.Vector3()), s = box.getSize(new THREE.Vector3());
+  const r = Math.max(s.x, s.y, s.z);
+  if (grid) scene.remove(grid);
+  const size = Math.ceil(r * 3 / 20) * 20;
+  grid = new THREE.GridHelper(size, size / 20); grid.position.set(c.x, box.min.y - 0.5, c.z);
+  grid.material.transparent = true; grid.material.opacity = 0.5; scene.add(grid); applyTheme();
+  controls.target.copy(c);
+  camera.position.copy(c).add(new THREE.Vector3(-1.1, 0.75, 1.25).multiplyScalar(r * 1.25));
+  camera.near = r / 50; camera.far = r * 50; camera.updateProjectionMatrix();
+  arrow.setLength(r * 0.22, r * 0.06, r * 0.035);
+  modelRadius = r;
+}
+let modelRadius = 200;
+function setEdges(on) { for (const g of meshes) for (const ch of g.children) if (ch.userData.edge) ch.visible = on; }
+$("edges").onchange = (e) => setEdges(e.target.checked);
+
+// ---------------------------------------------------------------- timeline
+// A move: parts travel along waypoints (offsets from their base pose, far -> 0), drawn relative to `base`.
+const DIFF_CLASS = (d) => (d === "not solved" ? "bad" : d === "straight" ? "" : "warn");
+function pathWaypoints(dir, path, D) {
+  if (path && path.type === "two-leg") {
+    const a = V.scale(path.dir, path.d1);
+    return [V.add(a, V.scale(path.dir2, D)), a, [0, 0, 0]];
+  }
+  return [V.scale(dir, D), [0, 0, 0]];
+}
+function buildTimeline() {
+  timeline = [];
+  const Dp = Math.max(60, modelRadius * 0.35), Du = Math.max(90, modelRadius * 0.7);
+  const noteSteps = new Set(notes.map((n) => n.step));
+  plan.steps.forEach((st, si) => {
+    // sub-assemblies are built aside where the camera sees them: beside the model when they go on from below
+    const below = st.dir[1] > 0.3;
+    const stage = !st.build.length ? [0, 0, 0] : below ? [-Du * 1.2, 0, 0] : V.scale(st.dir, Du);
+    const addMove = (parts, wps, base, dur, extra = {}) => timeline.push(Object.assign({ step: si, parts, wps, base, dur }, extra));
+    for (const b of st.build) addMove([b.part], pathWaypoints(b.dir, b.path, Dp), stage, 1, { diff: b.difficulty, part: b.part, path: b.path });
+    if (st.build.length) addMove(st.parts, below ? [stage, V.scale(st.dir, Dp)].concat(pathWaypoints(st.dir, st.path, Dp).slice(1)) : pathWaypoints(st.dir, st.path, Du),
+      [0, 0, 0], 1.6, { diff: st.difficulty, unit: true, path: st.path });
+    else {
+      const lift = st.path && st.path.type === "lift" ? st.path.lift : null;
+      if (lift) addMove([lift.part], [[0, 0, 0], V.scale(lift.dir, lift.dist * 3)], [0, 0, 0], 0.5, { aside: true, keep: true });
+      addMove(st.parts, pathWaypoints(st.dir, st.path, Dp), [0, 0, 0], 1, { diff: st.difficulty, path: st.path });
+      if (lift) addMove([lift.part], [V.scale(lift.dir, lift.dist * 3), [0, 0, 0]], [0, 0, 0], 0.5, { aside: true });
+    }
+    if (noteSteps.has(si)) timeline.push({ step: si, parts: [], wps: [[0, 0, 0]], base: [0, 0, 0], dur: 2.5, hold: true });
+  });
+  let acc = 0;
+  for (const m of timeline) { m.t0 = acc; acc += m.dur + (m.hold ? 0 : 0.15); m.t1 = m.t0 + m.dur; }
+  tTotal = acc;
+  stepStart = plan.steps.map((_, si) => timeline.find((m) => m.step === si).t0);
+}
+let stepStart = [];
+const ease = (x) => (x < 0.5 ? 4 * x * x * x : 1 - Math.pow(-2 * x + 2, 3) / 2);
+function along(wps, f) {
+  if (wps.length === 1) return wps[0];
+  const seg = []; let L = 0;
+  for (let i = 0; i + 1 < wps.length; i++) { const l = V.norm(V.sub(wps[i + 1], wps[i])); seg.push(l); L += l; }
+  let d = f * L;
+  for (let i = 0; i < seg.length; i++) {
+    if (d <= seg[i] || i === seg.length - 1) { const g = seg[i] ? Math.min(1, d / seg[i]) : 1; return V.add(wps[i], V.scale(V.sub(wps[i + 1], wps[i]), g)); }
+    d -= seg[i];
+  }
+  return wps[wps.length - 1];
+}
+function curStep() {
+  if (!timeline.length) return -1;
+  if (t >= tTotal) return plan.steps.length - 1;
+  let s = 0;
+  for (let i = 0; i < stepStart.length; i++) if (stepStart[i] <= t + 1e-6) s = i;
+  return s;
+}
+const tmpM = new THREE.Matrix4();
+function pose() {
+  if (!plan) return null;
+  const off = new Array(meshes.length).fill(null);
+  let active = null, latest = null;
+  for (const m of timeline) {
+    if (m.t0 > t) break;
+    const f = m.t1 <= t ? 1 : (t - m.t0) / m.dur;
+    const p = along(m.wps, ease(Math.max(0, Math.min(1, f))));
+    for (const k of m.parts) off[k] = V.add(m.base, p);
+    if (f < 1 && !m.hold) active = { m, f };
+    if (!m.hold && !m.aside) latest = { m, f: 1 };
+  }
+  // paused: keep the arrow of the last part that went on, so a still frame shows where it came from
+  const shown = active || (!playing && latest && t < latest.m.t1 + 1.0 ? latest : null);
+  meshes.forEach((g, k) => {
+    g.visible = off[k] !== null;
+    if (off[k]) { tmpM.makeTranslation(off[k][0], off[k][1], off[k][2]); g.matrix.multiplyMatrices(tmpM, g.userData.base); }
+    const mat = g.children[0].material;
+    const hot = active && active.m.parts.includes(k);
+    mat.emissive.setHex(hot ? 0x3a2c00 : 0x000000);
+  });
+  // direction arrow at the moving parts, pointing the way they travel
+  if (shown && !shown.m.aside) {
+    const active = shown, m = shown.m, c = [0, 0, 0];
+    for (const k of m.parts) { const p = model.parts[k].pos; c[0] += p[0]; c[1] += p[1]; c[2] += p[2]; }
+    const cc = V.scale(c, 1 / m.parts.length), cur = V.add(V.add(cc, m.base), along(m.wps, ease(active.f)));
+    const seg = Math.min(m.wps.length - 2, Math.floor(active.f * (m.wps.length - 1)));
+    const dir = V.unit(V.sub(m.wps[seg + 1], m.wps[seg]));
+    const w = new THREE.Vector3(...cur).applyMatrix4(root.matrixWorld), d = new THREE.Vector3(...dir).transformDirection(root.matrixWorld);
+    arrow.position.copy(w.clone().sub(d.clone().multiplyScalar(arrow.userData.len || modelRadius * 0.3)));
+    arrow.userData.len = modelRadius * 0.3;
+    arrow.setDirection(d); arrow.visible = true;
+  } else arrow.visible = false;
+  return active;
+}
+
+// ---------------------------------------------------------------- UI: steps, facts, notes
+// ---------------------------------------------------------------- parts strip: thumbnails in build order
+const thumbR = new THREE.WebGLRenderer({ antialias: true, alpha: true, preserveDrawingBuffer: true });
+thumbR.setSize(128, 104, false); thumbR.outputColorSpace = THREE.SRGBColorSpace;
+const thumbScene = new THREE.Scene(), thumbCam = new THREE.PerspectiveCamera(30, 128 / 104, 0.1, 5000);
+thumbScene.add(new THREE.HemisphereLight(0xffffff, 0x8a8f99, 1.7));
+const tSun = new THREE.DirectionalLight(0xffffff, 1.6); tSun.position.set(-1, 2, 1.5); thumbScene.add(tSun);
+const thumbs = new Map(), thumbQueue = [];
+function thumbOf(k) {
+  const p = model.parts[k], key = p.name + "|" + p.color;
+  if (!thumbs.has(key)) { thumbs.set(key, ""); thumbQueue.push(k); }
+  return key;
+}
+function renderThumbs(max) {
+  for (let n = 0; n < max && thumbQueue.length; n++) {
+    const k = thumbQueue.shift(), p = model.parts[k], key = p.name + "|" + p.color;
+    const { g } = partGeometry(p.name, p.color), col = colourOf(p.color);
+    const mesh = new THREE.Mesh(g, new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.4, side: THREE.DoubleSide, transparent: col.alpha < 1, opacity: Math.max(0.5, col.alpha) }));
+    const grp = new THREE.Group(); grp.rotation.x = Math.PI; grp.add(mesh); thumbScene.add(grp);
+    const sph = new THREE.Box3().setFromObject(grp).getBoundingSphere(new THREE.Sphere());
+    thumbCam.position.copy(sph.center).add(new THREE.Vector3(-1, 0.9, 1.3).normalize().multiplyScalar(sph.radius / Math.sin(THREE.MathUtils.degToRad(15)) * 1.05));
+    thumbCam.lookAt(sph.center); thumbCam.near = sph.radius / 20; thumbCam.far = sph.radius * 20; thumbCam.updateProjectionMatrix();
+    thumbR.render(thumbScene, thumbCam);
+    thumbs.set(key, thumbR.domElement.toDataURL("image/png"));
+    thumbScene.remove(grp); mesh.material.dispose();
+    document.querySelectorAll('img[data-thumb="' + CSS.escape(key) + '"]').forEach((im) => (im.src = thumbs.get(key)));
+  }
+}
+// direction the part travels while it goes on (LDraw: -Y is up)
+function dirGlyph(v) {
+  if (v[1] < -0.7) return ["↓", "from above"];
+  if (v[1] > 0.7) return ["↑", "from below"];
+  if (Math.abs(v[1]) > 0.3) return [v[1] < 0 ? "↘" : "↗", "diagonal"];
+  return ["→", "from the side"];
+}
+let stripMoves = [];
+function renderStrip() {
+  const el = $("strip"); el.textContent = "";
+  stripMoves = timeline.map((m, idx) => ({ m, idx })).filter(({ m }) => !m.hold && !m.aside);
+  stripMoves.forEach(({ m, idx }, n) => {
+    const b = document.createElement("button"); b.type = "button";
+    const k = m.parts.length > 1 ? m.parts.slice().sort((a, c) => lib.parts.get(model.parts[c].name).tris.length - lib.parts.get(model.parts[a].name).tris.length)[0] : m.parts[0];
+    const img = document.createElement("img"); img.alt = ""; img.dataset.thumb = thumbOf(k); img.src = thumbs.get(img.dataset.thumb) || "";
+    const cap = document.createElement("span"); cap.className = "cap";
+    cap.textContent = m.parts.length > 1 ? plan.steps[m.step].label + " (" + m.parts.length + ")" : cleanTitle(model.parts[k].title);
+    const v = m.wps[m.wps.length - 2] || m.wps[0], [gl, words] = dirGlyph(V.unit(v));   // last leg: how it goes on
+    const d = document.createElement("span"); d.className = "dir " + DIFF_CLASS(m.diff || "straight"); d.textContent = gl;
+    const no = document.createElement("span"); no.className = "n"; no.textContent = m.step + 1;
+    if (m.part !== undefined) b.classList.add("sub");
+    b.title = cap.textContent + " · " + words + " · " + (m.diff || "straight") + (m.part !== undefined ? " · sub-assembly built aside" : "");
+    b.append(img, cap, d, no);
+    b.onclick = () => { pause(); t = m.t1; };
+    el.appendChild(b);
+  });
+  lastMove = -2;
+}
+let lastMove = -2;
+function updateStrip() {
+  let cur = -1;
+  for (let n = 0; n < stripMoves.length; n++) if (stripMoves[n].m.t0 <= t + 1e-6) cur = n;
+  if (cur === lastMove) return;
+  lastMove = cur;
+  const kids = $("strip").children;
+  for (let n = 0; n < kids.length; n++) { kids[n].classList.toggle("cur", n === cur); kids[n].classList.toggle("done", n < cur); }
+  const el = $("strip"), kid = kids[Math.max(0, cur)];
+  if (kid) el.scrollLeft = kid.offsetLeft - el.offsetLeft - 2 * 90;
+}
+function renderMarks() {
+  const el = $("marks"); el.textContent = "";
+  plan.steps.forEach((st, i) => {
+    const worst = [st].concat(st.build).map((x) => x.difficulty).sort((a, b) => rankD(b) - rankD(a))[0];
+    if (worst === "straight") return;
+    const m = document.createElement("i"); m.className = DIFF_CLASS(worst);
+    m.style.left = (100 * stepStart[i] / tTotal) + "%";
+    m.title = "Step " + (i + 1) + ": " + worst;
+    el.appendChild(m);
+  });
+}
+
+function renderSteps() {
+  const ol = $("steps"); ol.textContent = "";
+  plan.steps.forEach((st, i) => {
+    const li = document.createElement("li"), b = document.createElement("button");
+    b.type = "button";
+    const n = document.createElement("span"); n.className = "n"; n.textContent = String(i + 1).padStart(2, "0");
+    const l = document.createElement("span"); l.className = "lbl";
+    l.textContent = st.parts.length > 1 ? st.label : cleanTitle(model.parts[st.parts[0]].title) || st.label;
+    if (st.parts.length > 1) { const s = document.createElement("small"); s.textContent = st.parts.length + " parts"; l.appendChild(s); }
+    const worst = [st].concat(st.build).map((x) => x.difficulty).sort((a, b) => rankD(b) - rankD(a))[0];
+    const tg = document.createElement("span"); tg.className = "tag " + DIFF_CLASS(worst); tg.textContent = worst;
+    b.append(n, l, tg); b.onclick = () => { pause(); t = stepStart[i]; seekSettle(i); };
+    li.appendChild(b); ol.appendChild(li);
+  });
+}
+const rankD = (d) => (d === "not solved" ? 3 : d === "straight" ? 0 : 1);
+function seekSettle(i) {   // show a step's parts in place: jump to its end
+  const ms = timeline.filter((m) => m.step === i);
+  t = ms.length ? ms[ms.length - 1].t1 : stepStart[i];
+}
+function renderChips() {
+  const el = $("chips"); el.textContent = "";
+  for (const [k, v] of Object.entries(plan.summary).sort((a, b) => rankD(a[0]) - rankD(b[0]) || b[1] - a[1])) {
+    const c = document.createElement("span"); c.className = "chip " + DIFF_CLASS(k);
+    const i = document.createElement("i"); c.append(i, document.createTextNode(v + " " + k)); el.appendChild(c);
+  }
+}
+function renderNotes() {
+  const ul = $("notes"); ul.textContent = "";
+  $("notesEmpty").hidden = notes.length > 0;
+  notes.slice().sort((a, b) => a.step - b.step).forEach((n) => {
+    const li = document.createElement("li");
+    const s = document.createElement("span"); s.className = "n"; s.textContent = "Step " + (n.step + 1);
+    const p = document.createElement("p"); p.textContent = n.text;
+    const x = document.createElement("button"); x.type = "button"; x.textContent = "×"; x.setAttribute("aria-label", "Delete note");
+    x.onclick = () => { notes = notes.filter((q) => q !== n); saveNotes(); };
+    s.style.cursor = "pointer"; s.onclick = () => { pause(); seekSettle(n.step); };
+    li.append(s, p, x); ul.appendChild(li);
+  });
+}
+function saveNotes() { store.set(noteKey, JSON.stringify(notes)); renderNotes(); const keep = t; buildTimeline(); t = Math.min(keep, tTotal); renderStrip(); renderMarks(); }
+
+// ---------------------------------------------------------------- transport
+const PLAY = '<path d="M4 2l10 6-10 6z"/>', PAUSE = '<path d="M3 2h4v12H3zM9 2h4v12H9z"/>';
+function play() { if (!plan) return; if (t >= tTotal - 1e-6) t = 0; playing = true; $("playIcon").innerHTML = PAUSE; $("play").setAttribute("aria-label", "Pause"); }
+function pause() { playing = false; $("playIcon").innerHTML = PLAY; $("play").setAttribute("aria-label", "Play"); }
+$("play").onclick = () => (playing ? pause() : play());
+$("first").onclick = () => { pause(); t = 0; };
+$("prev").onclick = () => { pause(); const s = curStep(); const atEnd = t >= (timeline.filter((m) => m.step === s).pop() || {}).t1 - 1e-6; seekSettle(Math.max(0, atEnd ? s - 1 : s - 1)); };
+$("next").onclick = () => { pause(); const s = curStep(); const end = (timeline.filter((m) => m.step === s).pop() || {}).t1; seekSettle(t < end - 1e-6 ? s : Math.min(plan.steps.length - 1, s + 1)); };
+$("speed").onchange = (e) => (speed = parseFloat(e.target.value));
+$("scrub").oninput = (e) => { pause(); t = (e.target.value / 1000) * tTotal; };
+document.addEventListener("keydown", (e) => {
+  if (e.target.closest("textarea, input, select")) return;
+  if (e.key === " ") { e.preventDefault(); playing ? pause() : play(); }
+  else if (e.key === "ArrowRight") $("next").click();
+  else if (e.key === "ArrowLeft") $("prev").click();
+  else if (e.key === "Home") $("first").click();
+  else if (e.key === "n" || e.key === "N") $("noteBtn").click();
+  else if (e.key === "r" || e.key === "R") $("recBtn").click();
+  else if (e.key === "Escape") stopPicking();
+});
+
+// ---------------------------------------------------------------- notes: pin to a part
+const ray = new THREE.Raycaster();
+$("noteBtn").onclick = () => { if (!plan) return; if (picking) return stopPicking(); pause(); picking = true; stageEl.classList.add("picking"); $("pickHint").hidden = false; };
+function stopPicking() { picking = false; stageEl.classList.remove("picking"); $("pickHint").hidden = true; }
+let downAt = null;
+glCanvas.addEventListener("pointerdown", (e) => (downAt = [e.clientX, e.clientY]));
+glCanvas.addEventListener("pointerup", (e) => {
+  if (!picking || !downAt || Math.hypot(e.clientX - downAt[0], e.clientY - downAt[1]) > 5) return;
+  const r = glCanvas.getBoundingClientRect();
+  ray.setFromCamera(new THREE.Vector2(((e.clientX - r.left) / r.width) * 2 - 1, -((e.clientY - r.top) / r.height) * 2 + 1), camera);
+  const hit = ray.intersectObjects(meshes.filter((g) => g.visible).map((g) => g.children[0]), false)[0];
+  if (!hit) return;
+  const k = hit.object.userData.part, g = meshes[k];
+  const inv = new THREE.Matrix4().copy(root.matrixWorld).multiply(g.matrix).invert();
+  const lp = hit.point.clone().applyMatrix4(inv);
+  stopPicking();
+  openEditor(e.clientX - r.left, e.clientY - r.top, { part: k, local: [lp.x, lp.y, lp.z], step: curStep() });
+});
+function openEditor(x, y, draft) {
+  const box = document.createElement("div"); box.className = "noteedit";
+  const r = stageEl.getBoundingClientRect();
+  box.style.left = Math.max(8, Math.min(r.width - 248, x + 12)) + "px"; box.style.top = Math.max(8, Math.min(r.height - 130, y - 20)) + "px";
+  const ta = document.createElement("textarea"); ta.id = "noteText"; ta.placeholder = "Note for step " + (draft.step + 1) + "…"; ta.maxLength = 240;
+  const row = document.createElement("div"); row.className = "row";
+  const cancel = document.createElement("button"); cancel.className = "btn"; cancel.type = "button"; cancel.textContent = "Cancel";
+  const ok = document.createElement("button"); ok.className = "btn primary"; ok.type = "button"; ok.textContent = "Pin note";
+  row.append(cancel, ok); box.append(ta, row); stageEl.appendChild(box); ta.focus();
+  const close = () => box.remove();
+  cancel.onclick = close;
+  const save = () => { const text = ta.value.trim(); if (text) { notes.push(Object.assign({ text, id: Date.now() }, draft)); saveNotes(); } close(); };
+  ok.onclick = save;
+  ta.addEventListener("keydown", (e) => { if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); save(); } if (e.key === "Escape") close(); });
+}
+$("allNotes").onchange = () => {};
+
+// ---------------------------------------------------------------- overlay (drawn into the recording too)
+function roundRect(c, x, y, w, h, r) { c.beginPath(); c.moveTo(x + r, y); c.arcTo(x + w, y, x + w, y + h, r); c.arcTo(x + w, y + h, x, y + h, r); c.arcTo(x, y + h, x, y, r); c.arcTo(x, y, x + w, y, r); c.closePath(); }
+function wrap(c, text, maxW) {
+  const words = text.split(/\s+/), lines = []; let cur = "";
+  for (const w of words) { const t2 = cur ? cur + " " + w : w; if (c.measureText(t2).width > maxW && cur) { lines.push(cur); cur = w; } else cur = t2; }
+  if (cur) lines.push(cur); return lines.slice(0, 6);
+}
+function drawOverlay(active) {
+  const dpr = renderer.getPixelRatio(), W = overlay.width, H = overlay.height, c = octx;
+  c.clearRect(0, 0, W, H);
+  c.save(); c.scale(dpr, dpr);
+  const w = W / dpr, h = H / dpr;
+  const fg = css("--fg"), panel = css("--panel"), accent = css("--accent"), ink = css("--accent-ink"), muted = css("--muted");
+  // wordmark
+  c.font = "700 18px " + css("--f-display");
+  c.fillStyle = fg; c.textBaseline = "middle";
+  c.fillText("Click", 16, 24); let x = 16 + c.measureText("Click").width + 2;
+  const aw = c.measureText("&").width + 8; c.fillStyle = ink; roundRect(c, x, 13, aw, 22, 3); c.fill();
+  c.fillStyle = accent; c.fillText("&", x + 4, 24); c.fillStyle = fg; c.fillText("Build", x + aw + 2, 24);
+  c.font = "500 11px " + css("--f-body"); c.fillStyle = muted; c.fillText("by " + $("author").textContent, 16, 46);
+  if (!plan) { c.restore(); return; }
+  // caption: step, label, difficulty
+  const s = curStep(), st = plan.steps[s];
+  if (st) {
+    const lbl = st.parts.length > 1 ? st.label + " (" + st.parts.length + " parts)" : cleanTitle(model.parts[st.parts[0]].title);
+    let sub = "";
+    if (active && active.m.part !== undefined) sub = "sub-build: " + cleanTitle(model.parts[active.m.part].title);
+    const diff = active && active.m.diff ? active.m.diff : st.difficulty;
+    c.font = "500 13px " + css("--f-mono");
+    const head = "STEP " + String(s + 1).padStart(2, "0") + " / " + plan.steps.length;
+    c.font = "600 15px " + css("--f-body");
+    const text = sub ? lbl + "  ·  " + sub : lbl;
+    const tw = Math.min(w - 64, Math.max(c.measureText(text).width, 160) + 28 + 90);
+    const bx = 16, by = h - 66, bh = 50;
+    c.globalAlpha = 0.92; c.fillStyle = panel; roundRect(c, bx, by, tw, bh, 8); c.fill(); c.globalAlpha = 1;
+    c.fillStyle = accent; c.fillRect(bx, by + 8, 4, bh - 16);
+    c.font = "500 12px " + css("--f-mono"); c.fillStyle = muted; c.fillText(head, bx + 16, by + 15);
+    const dcol = diff === "not solved" ? css("--bad") : diff === "straight" ? css("--ok") : css("--warn");
+    const hw = c.measureText(head).width;
+    c.fillStyle = dcol; c.fillText("● " + diff, bx + 16 + hw + 12, by + 15);
+    c.font = "600 15px " + css("--f-body"); c.fillStyle = fg;
+    let tx = text; while (c.measureText(tx).width > tw - 32 && tx.length > 4) tx = tx.slice(0, -2);
+    if (tx !== text) tx = tx.slice(0, -1) + "…";
+    c.fillText(tx, bx + 16, by + 35);
+  }
+  // notes pinned to parts
+  const showAll = $("allNotes").checked;
+  for (const n of notes) {
+    if (!(showAll || n.step === s) || !meshes[n.part] || !meshes[n.part].visible) continue;
+    if (!showAll && t < stepStart[n.step] - 1e-6) continue;
+    const g = meshes[n.part];
+    const p = new THREE.Vector3(...n.local).applyMatrix4(g.matrix).applyMatrix4(root.matrixWorld).project(camera);
+    if (p.z > 1) continue;
+    const px = (p.x + 1) / 2 * w, py = (1 - p.y) / 2 * h;
+    c.font = "500 14px " + css("--f-body");
+    const lines = wrap(c, n.text, 220), bw = Math.max(...lines.map((l) => c.measureText(l).width)) + 20, bh = lines.length * 19 + 14;
+    let lx = px + 40, ly = py - 50 - bh;
+    if (lx + bw > w - 8) lx = px - 40 - bw;
+    if (ly < 44) ly = py + 40;
+    c.strokeStyle = accent; c.lineWidth = 2; c.beginPath(); c.moveTo(px, py); c.lineTo(lx < px ? lx + bw : lx, ly + bh / 2); c.stroke();
+    c.fillStyle = accent; c.beginPath(); c.arc(px, py, 5, 0, Math.PI * 2); c.fill();
+    c.strokeStyle = ink; c.lineWidth = 1.5; c.stroke();
+    c.fillStyle = panel; roundRect(c, lx, ly, bw, bh, 6); c.fill();
+    c.strokeStyle = accent; c.lineWidth = 2; c.stroke();
+    c.fillStyle = fg; lines.forEach((l, i) => c.fillText(l, lx + 10, ly + 16 + i * 19));
+  }
+  if (recorder) {
+    c.fillStyle = css("--rec"); c.beginPath(); c.arc(w - 22, 24, 6, 0, Math.PI * 2); c.fill();
+  }
+  c.restore();
+}
+
+// ---------------------------------------------------------------- recording (MediaRecorder on a composite canvas)
+const recCanvas = document.createElement("canvas"), rctx = recCanvas.getContext("2d");
+let recBlob = null, recExt = "webm";
+function pickMime() {
+  const opts = [["video/mp4;codecs=avc1", "mp4"], ["video/mp4", "mp4"], ["video/webm;codecs=vp9", "webm"], ["video/webm;codecs=vp8", "webm"], ["video/webm", "webm"]];
+  for (const [m, e] of opts) if (window.MediaRecorder && MediaRecorder.isTypeSupported(m)) return [m, e];
+  return [null, null];
+}
+function startRec() {
+  const [mime, ext] = pickMime();
+  if (!mime || !recCanvas.captureStream) { banner("This browser cannot record video. Chrome, Edge and Firefox can."); return; }
+  recCanvas.width = glCanvas.width - (glCanvas.width % 2); recCanvas.height = glCanvas.height - (glCanvas.height % 2);
+  compose();
+  const stream = recCanvas.captureStream(30);
+  recChunks = []; recExt = ext;
+  recorder = new MediaRecorder(stream, { mimeType: mime, videoBitsPerSecond: 8e6 });
+  recorder.ondataavailable = (e) => e.data.size && recChunks.push(e.data);
+  recorder.onstop = () => { recBlob = new Blob(recChunks, { type: mime.split(";")[0] }); showRec(); };
+  recorder.start(250); recStart = performance.now();
+  $("recBtn").classList.add("on");
+  if (t >= tTotal - 1e-6) t = 0;
+  recAutoStop = true; play();
+}
+function stopRec() { if (!recorder) return; const r = recorder; recorder = null; r.stop(); $("recBtn").classList.remove("on"); $("recTxt").textContent = "Record"; }
+$("recBtn").onclick = () => (recorder ? stopRec() : plan && startRec());
+function compose() { rctx.drawImage(glCanvas, 0, 0, recCanvas.width, recCanvas.height); rctx.drawImage(overlay, 0, 0, recCanvas.width, recCanvas.height); }
+let downloads = null;
+(async () => { try { downloads = window.claude && window.claude.use ? await window.claude.use("downloads") : null; } catch { downloads = null; } })();
+function showRec() {
+  const v = $("recVideo"); v.src = URL.createObjectURL(recBlob);
+  $("recMsg").textContent = (recBlob.size / 1e6).toFixed(1) + " MB · " + recExt.toUpperCase();
+  $("recSave").hidden = false;
+  $("recModal").hidden = false;
+}
+$("recDiscard").onclick = () => { $("recModal").hidden = true; URL.revokeObjectURL($("recVideo").src); recBlob = null; };
+$("recSave").onclick = async () => {
+  const name = "click-build-" + (model ? model.rootTitle.replace(/\.(ldr|mpd)$/i, "").replace(/[^a-z0-9]+/gi, "-").toLowerCase() : "build") + "." + recExt;
+  if (downloads) {
+    try { await downloads.save({ filename: name, data: recBlob }); $("recMsg").textContent = "Saved as " + name; }
+    catch (e) { $("recMsg").textContent = e && e.code === "declined" ? "Not saved." : "Saving is not available here. Open the page in a browser to save the video."; }
+  } else {
+    const a = document.createElement("a"); a.href = $("recVideo").src; a.download = name; document.body.appendChild(a); a.click(); a.remove();
+    $("recMsg").textContent = "Download started: " + name;
+  }
+};
+
+// ---------------------------------------------------------------- loading and planning
+const worker = new Worker("worker.js");
+let planT0 = 0;
+let chain = Promise.resolve();
+const libReady = fetch("parts.json").then((r) => r.json()).then((b) => { lib = CB.loadLibrary(b); });
+worker.onmessage = (ev) => { const m = ev.data; chain = chain.then(() => handle(m)); };
+async function handle(m) {
+  if (m.type === "progress") busy(m.text === null ? undefined : m.text, m.f === null ? undefined : m.f);
+  else if (m.type === "parts") { await libReady; for (const [name, e] of Object.entries(m.parts)) lib.parts.set(name, Object.assign({ name }, e)); }
+  else if (m.type === "model") await setModel(m.model);
+  else if (m.type === "connections") {
+    conns = m;
+    const order = ["stud", "seat", "axle-locked", "revolute", "press", "tyre", "rigid", "clip", "pin"];
+    const names = { stud: "stud", seat: "seated figure", "axle-locked": "axle in axle hole", revolute: "pin/axle in round hole", press: "press fit", tyre: "tyre on rim", rigid: "minifig" };
+    $("fJoints").textContent = m.count;
+    $("kinds").textContent = Object.entries(m.kinds).sort((a, b) => order.indexOf(a[0]) - order.indexOf(b[0])).map(([k, v]) => v + " " + (names[k] || k)).join(" · ") +
+      (m.groups.length > 1 ? " · " + (m.groups.length - 1) + " loose group(s) not attached" : "");
+  }
+  else if (m.type === "plan") onPlan(m.plan, m.ms);
+  else if (m.type === "error") { busy(null); banner(m.text + (m.missing && m.missing.length ? " Unknown parts: " + m.missing.slice(0, 12).map((x) => x[0]).join(", ") : ""), true); }
+};
+function loadFiles(list, rootName) {
+  files.current = list;
+  // credit the model's author and licence as given in the file (LDraw OMR files are CCAL 2.0)
+  const head = list.map((f) => f.text).join("\n");
+  const au = head.match(/^0 Author:\s*(.+?)(\s*\[.*\])?\s*$/m), li = head.match(/^0 !LICENSE\s+(.+?)\s*(:.*)?$/m);
+  $("credit").hidden = !au;
+  $("credit").textContent = au ? "Model file by " + au[1] + (li ? " · " + li[1].replace(/^Redistributable under\s*/i, "") : "") : "";
+  plan = null; timeline = []; pause(); banner(null);
+  $("chips").innerHTML = '<span class="empty">Planning…</span>'; $("steps").textContent = ""; $("strip").textContent = ""; $("marks").textContent = ""; $("fSteps").textContent = "–";
+  thumbQueue.length = 0; for (const [k, v] of thumbs) if (!v) thumbs.delete(k);
+  busy("Reading model", 0);
+  worker.postMessage({ type: "plan", files: list, root: rootName });
+}
+async function setModel(m) {
+  await libReady;
+  model = m;
+  const nm = m.rootTitle.replace(/\.(ldr|mpd)$/i, "");
+  $("modelName").textContent = nm; $("fParts").textContent = m.parts.length;
+  const sel = $("root"); sel.textContent = "";
+  for (const s of m.submodels) { const o = document.createElement("option"); o.value = s.name; o.textContent = s.title.replace(/\.(ldr|mpd)$/i, "") + " (" + s.parts + ")"; if (s.name === m.root) o.selected = true; sel.appendChild(o); }
+  $("rootSel").hidden = m.submodels.length < 2;
+  if (m.missing.length) banner(m.missing.reduce((s, x) => s + x[1], 0) + " parts could not be found in the part library and were left out: " +
+    m.missing.slice(0, 10).map((x) => x[0] + (x[1] > 1 ? " ×" + x[1] : "")).join(", ") + (m.missing.length > 10 ? " …" : ""));
+  buildMeshes();
+  t = 0; meshes.forEach((g) => (g.visible = true));
+  noteKey = "cb-notes:" + m.root + ":" + m.parts.length;
+  try { notes = JSON.parse(store.get(noteKey) || "[]"); } catch { notes = []; }
+  renderNotes();
+}
+$("root").onchange = (e) => files.current && loadFiles(files.current, e.target.value);
+function onPlan(p, ms) {
+  plan = p; busy(null); window.__planMs = ms;
+  $("fSteps").textContent = p.steps.length;
+  notes = notes.filter((n) => n.step < p.steps.length && n.part < model.parts.length);
+  buildTimeline(); renderSteps(); renderChips(); renderNotes(); renderStrip(); renderMarks();
+  t = tTotal;     // open on the finished model; Play builds it from the first part
+  $("busyTxt").textContent = "";
+  const unsolved = p.unclean.length;
+  if (unsolved && $("banner").hidden) banner(unsolved + (unsolved > 1 ? " parts" : " part") + " could not go on along a straight or simple path and " + (unsolved > 1 ? "are" : "is") +
+    " flagged \u201cnot solved\u201d (red marks on the timeline), e.g. " + p.unclean[0].unit + ": " + p.unclean[0].reason + ".");
+}
+async function loadSample() {
+  const name = $("sample").value;
+  const text = await (await fetch("samples/" + name)).text();
+  loadFiles([{ name, text }]);
+}
+$("sample").onchange = loadSample;
+$("open").onclick = () => $("file").click();
+$("file").onchange = async (e) => { const fl = [...e.target.files]; if (fl.length) { $("ownOpt").hidden = false; $("sample").value = ""; } if (fl.length) loadFiles(await Promise.all(fl.map(async (f) => ({ name: f.name, text: await f.text() })))); e.target.value = ""; };
+let dragDepth = 0;
+window.addEventListener("dragenter", (e) => { e.preventDefault(); dragDepth++; $("drop").hidden = false; });
+window.addEventListener("dragleave", () => { if (--dragDepth <= 0) { dragDepth = 0; $("drop").hidden = true; } });
+window.addEventListener("dragover", (e) => e.preventDefault());
+window.addEventListener("drop", async (e) => {
+  e.preventDefault(); dragDepth = 0; $("drop").hidden = true;
+  const fl = [...(e.dataTransfer.files || [])].filter((f) => /\.(ldr|mpd|l3b|dat|txt)$/i.test(f.name));
+  if (!fl.length) { banner("Drop an LDraw .ldr or .mpd file.", true); return; }
+  $("ownOpt").hidden = false; $("sample").value = "";
+  loadFiles(await Promise.all(fl.map(async (f) => ({ name: f.name, text: await f.text() }))));
+});
+
+// ---------------------------------------------------------------- main loop
+let last = performance.now(), lastStep = -1;
+function frame(now) {
+  const dt = Math.min(0.1, (now - last) / 1000); last = now;
+  if (playing && plan) {
+    t += dt * speed;
+    if (t >= tTotal) { t = tTotal; pause(); if (recorder && recAutoStop) setTimeout(stopRec, 1200); }
+  }
+  controls.update();
+  const active = pose();
+  renderer.render(scene, camera);
+  drawOverlay(active);
+  if (recorder) { compose(); const s = Math.floor((now - recStart) / 1000); $("recTxt").textContent = "Stop " + Math.floor(s / 60) + ":" + String(s % 60).padStart(2, "0"); }
+  if (plan) {
+    $("scrub").value = Math.round((t / tTotal) * 1000);
+    updateStrip(); renderThumbs(4);
+    const s = curStep();
+    $("stepNo").textContent = (s + 1) + " / " + plan.steps.length;
+    if (s !== lastStep) {
+      lastStep = s;
+      const lis = $("steps").children;
+      for (let i = 0; i < lis.length; i++) lis[i].classList.toggle("cur", i === s);
+      if (lis[s]) { const ol = $("steps"), a = lis[s].getBoundingClientRect(), o = ol.getBoundingClientRect();
+        if (a.top < o.top || a.bottom > o.bottom) ol.scrollTop += a.top - o.top - 60; }
+    }
+  }
+  requestAnimationFrame(frame);
+}
+resize();
+requestAnimationFrame(frame);
+loadSample();
+</script>
+
+</body></html>

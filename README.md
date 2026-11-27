@@ -1,0 +1,25 @@
+# Click&Build
+
+Assembly sequence planner for LDraw models, running entirely in the browser. By Geronimo Schwaderer.
+
+Drop an `.ldr` / `.mpd` file (or pick a built-in model). The page finds the joints from the part
+geometry (studs in any direction, axles and pins in holes, tyres on rims, seated figures), plans the
+build by taking the model apart along collision-free paths (1 LDU = 0.4 mm grid), and plays the
+sequence in 3D. Pause to pin notes to parts; Record saves the viewport as a video.
+
+Nothing runs on a server: the planner is plain JavaScript in a Web Worker on the visitor's computer.
+Part shapes the page does not carry are loaded on demand from `lib/`, a packed copy of the official
+LDraw parts library.
+
+## Limits
+- Only studs, axles/pins and tyres are understood. Clips, hinges, ball joints and most Technic
+  connections are not, so such parts show as loose or are flagged "not solved".
+- Paths are straight, L-shaped or "move one neighbour aside"; tilted or flexed moves are flagged.
+
+## Credits and licences
+- LDraw parts library: © LDraw.org contributors, redistributed under CCAL 2.0 (`lib/LDRAW_CAlicense.txt`).
+  LDraw is a trademark of the Estate of James Jessiman. Not affiliated with or endorsed by the LEGO Group.
+- Built-in models from the LDraw Official Model Repository (CCAL 2.0): 75895 Porsche 911 Turbo by
+  Adrien Pennamen (driver placement added), 21011 Brandenburg Gate by Orion Pobursky, 40380 Sheep by
+  Vincent Messenet.
+- three.js (MIT) is loaded from jsDelivr.
