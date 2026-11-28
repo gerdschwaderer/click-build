@@ -2,7 +2,7 @@
 
 Assembly sequence planner for LDraw models, running entirely in the browser. Concept demo by [gerdschwaderer](https://github.com/gerdschwaderer).
 
-Live: https://gerdschwaderer.github.io/click-build/
+Live: https://gerdschwaderer.github.io/click-build/ (GitHub Pages, branch `main`, root folder)
 
 Drop an `.ldr` / `.mpd` file (or pick a built-in model). The page finds the joints from the part
 geometry (studs in any direction, axles and pins in holes, tyres on rims, seated figures), plans the
