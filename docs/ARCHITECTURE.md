@@ -34,10 +34,10 @@ The worker sends results back in this order: `progress` messages, then `parts` (
 
 **Planner (`CB.plan`)**
 
-1. **Surface grid.** The surface of every part is sampled into cells of 1 LDU (0.4 mm). Normal models use a dense grid. When that would exceed 400 MB, a hash grid stores only the occupied cells.
+1. **Surface grid.** The surface of every part is sampled into cells of 1 LDU (0.4 mm). Normal models use a dense grid. When that would exceed 400 MB, a hash grid stores only the occupied cells. Next to the grid sit a one-bit-per-cell map and a map of 8-cell blocks, which answer "nothing here" without touching the grid.
 2. **Units.** Parts of one sub-model that hold together become a unit, which is built aside and put on as one piece. Minifigure parts get fixed joint rules: legs snap onto the hips from below.
 3. **Candidate directions.** Each joint gives a direction away from its partner. Stud, snap and seat joints are strict: the part may only leave along that axis. Other joints are tried both ways, and joints without an axis in all six main directions.
-4. **Sweep.** A move is free when its whole straight path out of the model's bounding box hits fewer than `tolerance + 1` cells of other parts. Cells the parts already share at rest do not count.
+4. **Sweep.** A move is free when its whole straight path out of the model's bounding box hits fewer than `tolerance + 1` cells of other parts. Cells the parts already share at rest do not count. Positions that land on the same whole-cell shift as the one before, or whose moved box holds no occupied block, are skipped: they cannot change the counts.
 5. **Choice.** Among the free moves, the planner prefers ones that keep the rest of the model in one piece. It never removes a part while something still hangs on it, prefers parts with no remaining neighbours, then higher parts. Of the last two items, the bigger one stays as the base.
 6. **Fallbacks.** These are tried in order: a two-leg (L-shaped) path, lifting one neighbour aside and putting it back, a press fit for wheels, and regrouping a sub-model. If none works, the part is removed anyway and recorded in `unclean` as "not solved", with the reason.
 7. The removal order, reversed, becomes `steps`. Each step lists its parts, direction, path type and difficulty.

@@ -67,7 +67,7 @@
    * Geometry is flattened here exactly like the Python bundle builder does. */
   CB.makeLoader = function (base, fetchFn) {
     const get = fetchFn || ((u) => fetch(u));
-    const texts = new Map(), packets = new Map(), local = new Map();
+    const texts = new Map(), packets = new Map(), local = new Map(), substituted = new Map();
     let index = null;
     async function gunzip(buf) {
       let u8 = new Uint8Array(buf);
@@ -93,6 +93,9 @@
       if (local.has(n)) return n;
       if (!index) return null;
       for (const c of [n, "s/" + n, "48/" + n]) if (c in index.map) return c;
+      // a lettered mould variant the library does not hold (3023b.dat): use the base part (3023.dat)
+      const m = /^(\d+)[a-z]\.dat$/.exec(n);
+      if (m && (m[1] + ".dat") in index.map) { substituted.set(n, m[1] + ".dat"); return m[1] + ".dat"; }
       return null;
     }
     function packet(id) {
@@ -164,7 +167,7 @@
       return { name: key(name), title: first.replace(/^0\s*/, "").trim(), tris: Float32Array.from(tris), cols: all16 ? null : Int16Array.from(cols),
         edges: edges.length ? Float32Array.from(edges) : null, prims };
     }
-    return { ensure, build, setLocal, has: (n) => !!resolve(n), loadIndex };
+    return { ensure, build, setLocal, has: (n) => !!resolve(n), loadIndex, substituted };
   };
 
   // derived, cached per part file
@@ -546,6 +549,7 @@
   const CELL = 1.0, H = 0.8, STEP = 0.8, SKIP = 6.0, SLOTS = 4;
   CB.MAX_PARTS = 1000;          // planner limit for the browser demo (time grows faster than the part count)
   CB.DENSE_BYTES = 400e6;     // above this the collision grid is stored sparse
+  CB.BITMAP_BYTES = 200e6;    // one bit per grid cell for quick "empty" answers; left out above this size
   CB.MAX_CELLS = 30e6;          // surface cells (~0.5 GB of grid and part data)
   const DIRS6 = [[0, -1, 0], [1, 0, 0], [-1, 0, 0], [0, 0, 1], [0, 0, -1], [0, 1, 0]];
   const DIRS26 = DIRS6.slice();
@@ -609,7 +613,12 @@
             v[i + 2] + u * (v[i + 5] - v[i + 2]) + w * (v[i + 8] - v[i + 2]));
         }
       }
-      cellsOf.push(Int32Array.from(out));
+      // cells in grid order: a moving part then reads the grid nearly in sequence (far fewer cache misses)
+      const m = out.length / 3, ids = new Float64Array(m), arr = new Int32Array(out.length);
+      for (let i = 0; i < m; i++) ids[i] = out[3 * i] + SX * (out[3 * i + 1] + SY * out[3 * i + 2]);
+      ids.sort();
+      for (let i = 0; i < m; i++) { const id = ids[i], x = id % SX, r = (id - x) / SX, y = r % SY; arr[3 * i] = x; arr[3 * i + 1] = y; arr[3 * i + 2] = (r - y) / SY; }
+      cellsOf.push(arr);
     }
     // sparse grid: only cells that hold a part surface are stored (open-addressing hash, 4 part slots per cell),
     // so memory follows the number of parts, not the volume of the model's bounding box
@@ -637,6 +646,20 @@
         for (let s = 0; s < SLOTS; s++) if (grid[base + s] < 0) { grid[base + s] = k; break; }
       }
     }
+    // quick rejects for the path check: one bit per cell (occupied or not), one byte per block of 8 x 8 x 8 cells,
+    // and each part's box in cells. Both grid kinds use them; the bit map is skipped only when it would be huge.
+    const BS = 3, BX = (SX >> BS) + 1, BY = (SY >> BS) + 1, BZ = (SZ >> BS) + 1;
+    const blk = new Uint8Array(BX * BY * BZ);
+    const occ = SX * SY * SZ / 8 <= CB.BITMAP_BYTES ? new Uint8Array(Math.ceil(SX * SY * SZ / 8) + 1) : null;
+    const pbox = cellsOf.map((c) => {
+      const b = [1e9, 1e9, 1e9, -1e9, -1e9, -1e9];
+      for (let i = 0; i < c.length; i += 3) {
+        if (occ) { const id = c[i] + SX * (c[i + 1] + SY * c[i + 2]); occ[id >> 3] |= 1 << (id & 7); }
+        blk[(c[i] >> BS) + BX * ((c[i + 1] >> BS) + BY * (c[i + 2] >> BS))] = 1;
+        for (let a = 0; a < 3; a++) { if (c[i + a] < b[a]) b[a] = c[i + a]; if (c[i + a] > b[3 + a]) b[3 + a] = c[i + a]; }
+      }
+      return b;
+    });
     // own-cell contents ("touch"): parts that share a cell in the final pose never count as hits
     const touchOf = cellsOf.map((c) => {
       const t = new Int16Array((c.length / 3) * SLOTS);
@@ -662,12 +685,28 @@
     function pathHits(k, poses) {
       const c = cellsOf[k], t = touchOf[k], np = c.length / 3;
       best.fill(0);
+      const bb = pbox[k];
+      let px = 0, py = 0, pz = 0, first = true;
       for (const off of poses) {
         let nt = 0;
         const ox = off[0] + 0.5, oy = off[1] + 0.5, oz = off[2] + 0.5;
+        if (np) {
+          // cells are whole numbers, so the same whole-cell shift as the pose before gives the same counts
+          const fx = Math.floor(c[0] + ox), fy = Math.floor(c[1] + oy), fz = Math.floor(c[2] + oz);
+          if (!first && fx === px && fy === py && fz === pz) continue;
+          first = false; px = fx; py = fy; pz = fz;
+          // no occupied block inside the moved box: nothing can be hit at this pose
+          const x0 = Math.max(0, Math.floor(bb[0] + ox)) >> BS, x1 = Math.min(SX - 1, Math.floor(bb[3] + ox)) >> BS;
+          const y0 = Math.max(0, Math.floor(bb[1] + oy)) >> BS, y1 = Math.min(SY - 1, Math.floor(bb[4] + oy)) >> BS;
+          const z0 = Math.max(0, Math.floor(bb[2] + oz)) >> BS, z1 = Math.min(SZ - 1, Math.floor(bb[5] + oz)) >> BS;
+          let any = false;
+          scan: for (let z = z0; z <= z1; z++) for (let y = y0; y <= y1; y++) for (let x = x0; x <= x1; x++) if (blk[x + BX * (y + BY * z)]) { any = true; break scan; }
+          if (!any) continue;
+        }
         for (let p = 0, i = 0; p < np; p++, i += 3) {
           let x = Math.floor(c[i] + ox), y = Math.floor(c[i + 1] + oy), z = Math.floor(c[i + 2] + oz);
           if (x < 0 || y < 0 || z < 0 || x >= SX || y >= SY || z >= SZ) continue;
+          if (occ) { const id = x + SX * (y + SY * z); if (!(occ[id >> 3] & (1 << (id & 7)))) continue; }
           const base = cellBase(x, y, z), tb = p * SLOTS;
           if (base < 0) continue;
           for (let s = 0; s < SLOTS; s++) {

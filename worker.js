@@ -35,6 +35,8 @@ onmessage = async (ev) => {
           if (e) { L.parts.set(e.name, e); added[e.name] = { title: e.title, tris: e.tris, cols: e.cols, edges: e.edges, prims: e.prims }; }
         }
         postMessage({ type: "parts", parts: added });
+        const subs = [...loader.substituted].filter(([k]) => added[k]);
+        if (subs.length) postMessage({ type: "warn", text: "Not in the part library, shown as the base part: " + subs.map(([k, v]) => k + " as " + v).join(", ") });
         m = CB.readModel(msg.files, L, { root: msg.root });
       }
     }
