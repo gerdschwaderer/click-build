@@ -74,6 +74,10 @@ To run it locally, serve the folder with any static web server, for example `pyt
 
 To run the checks: `node tools/test_rules.js parts.json samples/*.mpd`
 
+## Copyright
+
+© 2026 gerdschwaderer. All rights reserved. The code in this repository (`index.html`, `core.js`, `worker.js`, `tools/`, `docs/`) may be viewed, but not copied, modified or reused without written permission. The third-party material below keeps its own licences.
+
 ## Credits and licences
 
 - **LDraw parts library:** © LDraw.org contributors, redistributed under [CCAL 2.0](lib/LDRAW_CAlicense.txt). LDraw is a trademark of the Estate of James Jessiman.
