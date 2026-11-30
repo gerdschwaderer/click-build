@@ -171,6 +171,10 @@ details.how p { margin: 8px 0 0; max-width: 65ch; }
 .modal video { width: 100%; max-height: 60vh; background: #000; border-radius: 6px; }
 .modal .row { display: flex; gap: 8px; justify-content: flex-end; flex-wrap: wrap; align-items: center; }
 .modal .msg { margin-right: auto; font-size: 13px; color: var(--muted); }
+.modal .card.small { width: min(420px, 100%); }
+.modal .card h2 { margin: 0; font-size: 16px; }
+.modal .card p { margin: 0; font-size: 14px; line-height: 1.5; }
+.modal .card a.btn { text-decoration: none; }
 input[type=file] { display: none; }
 
 @media (max-width: 860px) {
@@ -200,6 +204,7 @@ input[type=file] { display: none; }
       <option value="40380_sheep.mpd">Sheep (40380)</option>
     </select>
     <button class="btn" id="noteBtn" type="button" title="Pin a note to a part (N)">Add note</button>
+    <button class="btn" id="b3dBtn" type="button" title="Turn a 3D mesh into a brick model">Brick from 3D</button>
     <button class="btn rec" id="recBtn" type="button" title="Record the viewport to a video (R)"><span class="dot"></span><span id="recTxt">Record</span></button>
     <input type="file" id="file" accept=".ldr,.mpd,.l3b,.dat,.txt" multiple>
   </header>
@@ -283,6 +288,27 @@ input[type=file] { display: none; }
   </div>
 </div>
 
+<div class="modal" id="b3dModal" hidden>
+  <div class="card small" role="dialog" aria-modal="true" aria-labelledby="b3dTitle">
+    <h2 id="b3dTitle">Brick from 3D</h2>
+    <p>Turns a 3D mesh into a brick model that this planner can sequence. This feature is currently not publicly available.</p>
+    <p>Interested? Contact me on LinkedIn.</p>
+    <div class="row">
+      <button class="btn" id="b3dClose" type="button">Close</button>
+      <a class="btn primary" href="https://www.linkedin.com/in/gerdschwaderer/" target="_blank" rel="noopener">LinkedIn profile</a></div>
+  </div>
+</div>
+
+<script>
+// "Brick from 3D" teaser: info only, independent of the viewer code.
+(() => {
+  const m = document.getElementById("b3dModal"), close = () => { m.hidden = true; };
+  document.getElementById("b3dBtn").onclick = () => { m.hidden = false; document.getElementById("b3dClose").focus(); };
+  document.getElementById("b3dClose").onclick = close;
+  m.addEventListener("click", (e) => { if (e.target === m) close(); });
+  document.addEventListener("keydown", (e) => { if (e.key === "Escape" && !m.hidden) close(); });
+})();
+</script>
 <script src="core.js"></script>
 <script type="importmap">
 { "imports": {
@@ -712,6 +738,7 @@ $("speed").onchange = (e) => (speed = parseFloat(e.target.value));
 $("scrub").oninput = (e) => { pause(); t = (e.target.value / 1000) * tTotal; };
 document.addEventListener("keydown", (e) => {
   if (e.target.closest("textarea, input, select")) return;
+  if (!$("b3dModal").hidden) return;
   if (e.key === " ") { e.preventDefault(); playing ? pause() : play(); }
   else if (e.key === "ArrowRight") $("next").click();
   else if (e.key === "ArrowLeft") $("prev").click();
