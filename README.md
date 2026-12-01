@@ -92,3 +92,7 @@ To run the checks: `node tools/test_rules.js parts.json samples/*.mpd`
   - 40380 Sheep by Vincent Messenet
 - **three.js** (MIT) is loaded from jsDelivr.
 - Set names and numbers only identify the models. This project is not affiliated with or endorsed by the LEGO Group or the owners of the brands shown.
+
+## Deployment
+
+The live site is built by `.github/workflows/pages.yml`: `tools/build.js` obfuscates `core.js`, `worker.js` and the inline scripts in `index.html` and publishes only the runtime files (no `tools/`, `docs/` or README). Pages source must be set to "GitHub Actions".
