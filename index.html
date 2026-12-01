@@ -202,6 +202,12 @@ input[type=file] { display: none; }
       <option value="40367_lady_liberty.mpd">Lady Liberty (40367)</option>
       <option value="21002_empire_state.mpd">Empire State Building (21002)</option>
       <option value="40380_sheep.mpd">Sheep (40380)</option>
+      <optgroup label="Brick from 3D (Christmas)">
+        <option value="xmas_santa.ldr">Santa Claus</option>
+        <option value="xmas_reindeer.ldr">Reindeer</option>
+        <option value="xmas_tree.ldr">Christmas Tree</option>
+        <option value="xmas_angel.ldr">Christmas Angel</option>
+      </optgroup>
     </select>
     <button class="btn" id="noteBtn" type="button" title="Pin a note to a part (N)">Add note</button>
     <button class="btn" id="b3dBtn" type="button" title="Turn a 3D mesh into a brick model">Brick from 3D</button>
@@ -394,11 +400,11 @@ function partGeometry(name, color) {
   const p = lib.parts.get(name);
   let g = new THREE.BufferGeometry();
   g.setAttribute("position", new THREE.BufferAttribute(p.tris, 3));
-  const cols = new Float32Array(p.tris.length), base = new THREE.Color(colourOf(color).rgb).convertSRGBToLinear();
+  const cols = new Float32Array(p.tris.length), base = new THREE.Color(colourOf(color).rgb);   // THREE.Color already converts sRGB hex to linear (ColorManagement on)
   const tmp = new THREE.Color();
   for (let i = 0; i < p.tris.length / 9; i++) {
     const code = p.cols ? p.cols[i] : 16;
-    const c = code === 16 || code === 24 ? base : tmp.set(colourOf(code).rgb).convertSRGBToLinear();
+    const c = code === 16 || code === 24 ? base : tmp.set(colourOf(code).rgb);
     for (let v = 0; v < 3; v++) { cols[i * 9 + v * 3] = c.r; cols[i * 9 + v * 3 + 1] = c.g; cols[i * 9 + v * 3 + 2] = c.b; }
   }
   g.setAttribute("color", new THREE.BufferAttribute(cols, 3));
