@@ -160,6 +160,8 @@ ul.notes li { display: grid; grid-template-columns: auto 1fr auto; gap: 8px; ali
 ul.notes li .n { font-family: var(--f-mono); color: var(--muted); font-size: 12px; }
 ul.notes li p { margin: 0; overflow-wrap: anywhere; }
 ul.notes li button { border: 0; background: none; color: var(--muted); cursor: pointer; font-size: 16px; line-height: 1; }
+.unsolved { margin: 6px 0 0; padding-left: 18px; font-size: 13px; line-height: 1.5; }
+.unsolved li::marker { color: var(--bad); }
 .empty { color: var(--muted); font-size: 13px; margin: 0; line-height: 1.5; }
 details.how { font-size: 13px; line-height: 1.55; color: var(--muted); }
 details.how summary { cursor: pointer; color: var(--fg); font-weight: 500; }
@@ -238,7 +240,7 @@ input[type=file] { display: none; }
         <button class="tbtn" id="next" type="button" title="Next step (→)" aria-label="Next step"><svg viewBox="0 0 16 16"><path d="M4 2v12l8-6z"/></svg></button>
         <div class="scrubwrap"><input type="range" id="scrub" min="0" max="1000" value="1000" step="1" aria-label="Timeline"><div class="marks" id="marks" title="Flagged steps: amber = special move, red = not solved"></div></div>
         <span class="stepno" id="stepNo">–</span>
-        <select id="speed" aria-label="Speed"><option value="0.5">0.5×</option><option value="1" selected>1×</option><option value="2">2×</option><option value="4">4×</option></select>
+        <select id="speed" aria-label="Speed"><option value="0.5">0.5×</option><option value="1" selected>1×</option><option value="2">2×</option><option value="4">4×</option><option value="8">8×</option></select>
         <label><input type="checkbox" id="allNotes"> All notes</label>
         <label><input type="checkbox" id="edges" checked> Outlines</label>
       </div>
@@ -274,12 +276,16 @@ input[type=file] { display: none; }
         <ul class="notes" id="notes"></ul>
         <p class="empty" id="notesEmpty">Pause, press <b>Add note</b> and click a part. A note shows during its step and goes into the recording.</p>
       </section>
+      <section id="unsolvedSec" hidden>
+        <h2 id="unsolvedHead">Not solved</h2>
+        <p class="empty">These parts could not go on along a straight or simple path (red marks on the timeline).</p>
+        <ul class="unsolved" id="unsolved"></ul>
+      </section>
       <section>
         <details class="how">
           <summary>How the plan is made</summary>
-          <p>The app reads the part placements from the file and finds every joint from the part geometry itself: studs in any direction, axles and pins in holes, tyres on rims, a seated figure.</p>
-          <p>It then takes the model apart in the browser. Each part or sub-assembly leaves along its joint axis, and its whole path is swept through a 1 LDU grid (0.4 mm) so it may not cross anything still in place. A part held by studs may only leave straight along the stud axis. The reverse of that order is the build. Sub-models in the file are built aside first and then put on as one piece.</p>
-          <p>When no straight path is free it tries an L-shaped path, moving one neighbour aside, or pressing a wheel on. Anything still blocked is flagged as not solved instead of hidden.</p>
+          <p>The planner finds every joint in the model and works out an order in which each part can go on without hitting anything already built. Sub-models in the file are built aside and put on as one piece.</p>
+          <p>Marks on the timeline: amber is a step that needs a special move (lifting a neighbour, a two-leg move, a reorder, studs on two axes), red is a part that could not be placed and is flagged instead of hidden.</p>
         </details>
       </section>
       <footer class="rights">© 2026 Gerd Schwaderer. All rights reserved. The code and the planning method may not be copied, modified or redistributed without written permission.</footer>
@@ -957,7 +963,7 @@ function loadFiles(list, rootName, saved) {
   const au = head.match(/^0 Author:\s*(.+?)(\s*\[.*\])?\s*$/m), li = head.match(/^0 !LICENSE\s+(.+?)\s*(:.*)?$/m);
   $("credit").hidden = !au;
   $("credit").textContent = au ? "Model file by " + au[1] + (li ? " · " + li[1].replace(/^Redistributable under\s*/i, "") : "") : "";
-  plan = null; timeline = []; pause(); banner(null); $("start").hidden = true;
+  plan = null; timeline = []; pause(); banner(null); renderUnsolved(null); $("start").hidden = true;
   $("chips").innerHTML = '<span class="empty">Planning…</span>'; $("steps").textContent = ""; $("strip").textContent = ""; $("marks").textContent = ""; $("fSteps").textContent = "–";
   thumbQueue.length = 0; for (const [k, v] of thumbs) if (!v) thumbs.delete(k);
   busy("Reading model", 0);
@@ -988,10 +994,22 @@ function onPlan(p, ms) {
   buildTimeline(); renderSteps(); renderChips(); renderNotes(); renderStrip(); renderMarks();
   t = tTotal;     // open on the finished model; Play builds it from the first part
   $("busyTxt").textContent = "";
-  const unsolved = p.unclean.length;
   if (/^Large model/.test($("bannerTxt").textContent)) banner(null);
-  if (unsolved && $("banner").hidden) banner(unsolved + (unsolved > 1 ? " parts" : " part") + " could not go on along a straight or simple path and " + (unsolved > 1 ? "are" : "is") +
-    " flagged \u201cnot solved\u201d (red marks on the timeline), e.g. " + p.unclean[0].unit + ": " + p.unclean[0].reason + ".");
+  renderUnsolved(p.unclean);
+}
+// "not solved" parts are listed in the side panel below the notes, not over the 3D view
+const cleanReason = (r) => (r || "").replace(/~/g, "").replace(/\s*\(Obso[^,)]*\)?/g, "").replace(/\s+/g, " ").replace(/[,\s]+$/, "");
+function renderUnsolved(list) {
+  const ul = $("unsolved"); ul.textContent = "";
+  $("unsolvedSec").hidden = !list || !list.length;
+  if (!list) return;
+  $("unsolvedHead").textContent = "Not solved (" + list.length + ")";
+  for (const u of list.slice(0, 8)) {
+    const li = document.createElement("li");
+    li.textContent = cleanReason(u.unit) + ": " + cleanReason(u.reason);
+    ul.appendChild(li);
+  }
+  if (list.length > 8) { const li = document.createElement("li"); li.textContent = "and " + (list.length - 8) + " more (red marks on the timeline)"; ul.appendChild(li); }
 }
 async function loadSample() {
   const name = $("sample").value;
@@ -1066,6 +1084,8 @@ function frame(now) {
 }
 resize();
 requestAnimationFrame(frame);
+// open on the reindeer (precomputed plan, ~3 s) instead of an empty page
+$("sample").value = "xmas_reindeer.ldr"; loadSample();
 </script>
 
 </body></html>
