@@ -238,7 +238,7 @@ input[type=file] { display: none; }
         <button class="tbtn" id="next" type="button" title="Next step (→)" aria-label="Next step"><svg viewBox="0 0 16 16"><path d="M4 2v12l8-6z"/></svg></button>
         <div class="scrubwrap"><input type="range" id="scrub" min="0" max="1000" value="1000" step="1" aria-label="Timeline"><div class="marks" id="marks" title="Flagged steps: amber = special move, red = not solved"></div></div>
         <span class="stepno" id="stepNo">–</span>
-        <select id="speed" aria-label="Speed"><option value="0.5">0.5×</option><option value="1" selected>1×</option><option value="2">2×</option><option value="4">4×</option></select>
+        <select id="speed" aria-label="Speed"><option value="0.5">0.5×</option><option value="1" selected>1×</option><option value="2">2×</option><option value="4">4×</option><option value="8">8×</option></select>
         <label><input type="checkbox" id="allNotes"> All notes</label>
         <label><input type="checkbox" id="edges" checked> Outlines</label>
       </div>
@@ -1066,6 +1066,8 @@ function frame(now) {
 }
 resize();
 requestAnimationFrame(frame);
+// open on the reindeer (precomputed plan, ~3 s) instead of an empty page
+$("sample").value = "xmas_reindeer.ldr"; loadSample();
 </script>
 
 </body></html>
