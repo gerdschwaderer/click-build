@@ -160,6 +160,8 @@ ul.notes li { display: grid; grid-template-columns: auto 1fr auto; gap: 8px; ali
 ul.notes li .n { font-family: var(--f-mono); color: var(--muted); font-size: 12px; }
 ul.notes li p { margin: 0; overflow-wrap: anywhere; }
 ul.notes li button { border: 0; background: none; color: var(--muted); cursor: pointer; font-size: 16px; line-height: 1; }
+.unsolved { margin: 6px 0 0; padding-left: 18px; font-size: 13px; line-height: 1.5; }
+.unsolved li::marker { color: var(--bad); }
 .empty { color: var(--muted); font-size: 13px; margin: 0; line-height: 1.5; }
 details.how { font-size: 13px; line-height: 1.55; color: var(--muted); }
 details.how summary { cursor: pointer; color: var(--fg); font-weight: 500; }
@@ -273,6 +275,11 @@ input[type=file] { display: none; }
         <h2>Notes</h2>
         <ul class="notes" id="notes"></ul>
         <p class="empty" id="notesEmpty">Pause, press <b>Add note</b> and click a part. A note shows during its step and goes into the recording.</p>
+      </section>
+      <section id="unsolvedSec" hidden>
+        <h2 id="unsolvedHead">Not solved</h2>
+        <p class="empty">These parts could not go on along a straight or simple path (red marks on the timeline).</p>
+        <ul class="unsolved" id="unsolved"></ul>
       </section>
       <section>
         <details class="how">
@@ -957,7 +964,7 @@ function loadFiles(list, rootName, saved) {
   const au = head.match(/^0 Author:\s*(.+?)(\s*\[.*\])?\s*$/m), li = head.match(/^0 !LICENSE\s+(.+?)\s*(:.*)?$/m);
   $("credit").hidden = !au;
   $("credit").textContent = au ? "Model file by " + au[1] + (li ? " · " + li[1].replace(/^Redistributable under\s*/i, "") : "") : "";
-  plan = null; timeline = []; pause(); banner(null); $("start").hidden = true;
+  plan = null; timeline = []; pause(); banner(null); renderUnsolved(null); $("start").hidden = true;
   $("chips").innerHTML = '<span class="empty">Planning…</span>'; $("steps").textContent = ""; $("strip").textContent = ""; $("marks").textContent = ""; $("fSteps").textContent = "–";
   thumbQueue.length = 0; for (const [k, v] of thumbs) if (!v) thumbs.delete(k);
   busy("Reading model", 0);
@@ -988,10 +995,22 @@ function onPlan(p, ms) {
   buildTimeline(); renderSteps(); renderChips(); renderNotes(); renderStrip(); renderMarks();
   t = tTotal;     // open on the finished model; Play builds it from the first part
   $("busyTxt").textContent = "";
-  const unsolved = p.unclean.length;
   if (/^Large model/.test($("bannerTxt").textContent)) banner(null);
-  if (unsolved && $("banner").hidden) banner(unsolved + (unsolved > 1 ? " parts" : " part") + " could not go on along a straight or simple path and " + (unsolved > 1 ? "are" : "is") +
-    " flagged \u201cnot solved\u201d (red marks on the timeline), e.g. " + p.unclean[0].unit + ": " + p.unclean[0].reason + ".");
+  renderUnsolved(p.unclean);
+}
+// "not solved" parts are listed in the side panel below the notes, not over the 3D view
+const cleanReason = (r) => (r || "").replace(/~/g, "").replace(/\s*\(Obso[^,)]*\)?/g, "").replace(/\s+/g, " ").replace(/[,\s]+$/, "");
+function renderUnsolved(list) {
+  const ul = $("unsolved"); ul.textContent = "";
+  $("unsolvedSec").hidden = !list || !list.length;
+  if (!list) return;
+  $("unsolvedHead").textContent = "Not solved (" + list.length + ")";
+  for (const u of list.slice(0, 8)) {
+    const li = document.createElement("li");
+    li.textContent = cleanReason(u.unit) + ": " + cleanReason(u.reason);
+    ul.appendChild(li);
+  }
+  if (list.length > 8) { const li = document.createElement("li"); li.textContent = "and " + (list.length - 8) + " more (red marks on the timeline)"; ul.appendChild(li); }
 }
 async function loadSample() {
   const name = $("sample").value;
