@@ -203,10 +203,10 @@ input[type=file] { display: none; }
       <option value="21002_empire_state.mpd">Empire State Building (21002)</option>
       <option value="40380_sheep.mpd">Sheep (40380)</option>
       <optgroup label="Brick from 3D (Christmas)">
-        <option value="xmas_santa.ldr">Santa Claus</option>
-        <option value="xmas_reindeer.ldr">Reindeer</option>
-        <option value="xmas_tree.ldr">Christmas Tree</option>
-        <option value="xmas_angel.ldr">Christmas Angel</option>
+        <option value="xmas_santa.ldr" data-plan="xmas_santa.plan.json">Santa Claus</option>
+        <option value="xmas_reindeer.ldr" data-plan="xmas_reindeer.plan.json">Reindeer</option>
+        <option value="xmas_tree.ldr" data-plan="xmas_tree.plan.json">Christmas Tree</option>
+        <option value="xmas_angel.ldr" data-plan="xmas_angel.plan.json">Christmas Angel</option>
       </optgroup>
     </select>
     <button class="btn" id="noteBtn" type="button" title="Pin a note to a part (N)">Add note</button>
@@ -994,7 +994,13 @@ function onPlan(p, ms) {
 async function loadSample() {
   const name = $("sample").value;
   const text = await (await fetch("samples/" + name)).text();
-  loadFiles([{ name, text }]);
+  // large samples ship a precomputed plan, so visitors don't wait minutes for the planner
+  const planName = $("sample").selectedOptions[0].dataset.plan;
+  let saved;
+  if (planName) try { const d = await (await fetch("samples/" + planName)).json(); saved = { connections: d.connections, plan: d.plan, ms: d.ms }; } catch (e) { saved = undefined; }
+  // a single .ldr has no FILE line, so show the dropdown label as its title instead of the file name
+  const shown = /\.ldr$/i.test(name) ? $("sample").selectedOptions[0].textContent.trim() + ".ldr" : name;
+  loadFiles([{ name: shown, text }], undefined, saved);
 }
 $("sample").onchange = loadSample;
 // save / load a finished plan, so a long planning run survives a reload
