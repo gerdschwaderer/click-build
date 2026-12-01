@@ -284,9 +284,8 @@ input[type=file] { display: none; }
       <section>
         <details class="how">
           <summary>How the plan is made</summary>
-          <p>The app reads the part placements from the file and finds every joint from the part geometry itself: studs in any direction, axles and pins in holes, tyres on rims, a seated figure.</p>
-          <p>It then takes the model apart in the browser. Each part or sub-assembly leaves along its joint axis, and its whole path is swept through a 1 LDU grid (0.4 mm) so it may not cross anything still in place. A part held by studs may only leave straight along the stud axis. The reverse of that order is the build. Sub-models in the file are built aside first and then put on as one piece.</p>
-          <p>When no straight path is free it tries an L-shaped path, moving one neighbour aside, or pressing a wheel on. Anything still blocked is flagged as not solved instead of hidden.</p>
+          <p>The planner finds every joint in the model and works out an order in which each part can go on without hitting anything already built. Sub-models in the file are built aside and put on as one piece.</p>
+          <p>Marks on the timeline: amber is a step that needs a special move (lifting a neighbour, a two-leg move, a reorder, studs on two axes), red is a part that could not be placed and is flagged instead of hidden.</p>
         </details>
       </section>
       <footer class="rights">© 2026 Gerd Schwaderer. All rights reserved. The code and the planning method may not be copied, modified or redistributed without written permission.</footer>
