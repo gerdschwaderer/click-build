@@ -178,6 +178,14 @@ details.how p { margin: 8px 0 0; max-width: 65ch; }
 .modal .card h2 { margin: 0; font-size: 16px; }
 .modal .card p { margin: 0; font-size: 14px; line-height: 1.5; }
 .modal .card a.btn { text-decoration: none; }
+.b3dpick { display: grid; grid-template-columns: repeat(2, 1fr); gap: 8px; }
+.b3dpick .btn { justify-content: center; }
+.modal .card p.contact { font-size: 13px; color: var(--muted); }
+.modal .card p.contact a { color: inherit; }
+.from3d { position: absolute; left: 12px; top: 12px; max-width: min(340px, calc(100% - 120px)); background: var(--panel); border: 1px solid var(--line);
+  border-radius: 8px; padding: 10px 12px; display: grid; gap: 8px; font-size: 13px; line-height: 1.45; z-index: 2; }
+.from3d p { margin: 0; }
+.from3d .row { display: flex; gap: 6px; flex-wrap: wrap; }
 input[type=file] { display: none; }
 
 @media (max-width: 860px) {
@@ -228,6 +236,8 @@ input[type=file] { display: none; }
         <div class="drop" id="drop" hidden>Drop .ldr / .mpd here</div>
         <div class="start" id="start"><p><b>Open an LDraw model</b> (.ldr or .mpd) with <b>Open model…</b>, drop it here, or pick one of the sample files.</p>
           <p>Free models: <a href="https://library.ldraw.org/omr" target="_blank" rel="noopener">LDraw Official Model Repository</a>. Up to 1,000 parts.</p></div>
+        <div class="from3d" id="from3d" hidden><p id="from3dTxt"></p>
+          <div class="row"><button class="btn primary" id="from3dBuild" type="button" title="Play the assembly plan">Build it</button><button class="btn" id="from3dHide" type="button">Hide 3D model</button></div></div>
         <button class="zoomall" id="zoomAll" type="button" title="Show the whole model (F)">Zoom all</button>
         <canvas class="gizmo" id="gizmo" width="96" height="112" title="Standard views: click an axis end (Front, Top, Right; hollow dots = Back, Bottom, Left), the centre for the 3D view"></canvas>
         <div class="banner" id="banner" hidden><p id="bannerTxt"></p><button type="button" id="bannerX" aria-label="Close">×</button></div>
@@ -305,16 +315,20 @@ input[type=file] { display: none; }
 <div class="modal" id="b3dModal" hidden>
   <div class="card small" role="dialog" aria-modal="true" aria-labelledby="b3dTitle">
     <h2 id="b3dTitle">Brick from 3D</h2>
-    <p>Turns a 3D mesh into a brick model that this planner can sequence. This feature is currently not publicly available.</p>
-    <p>Interested? Contact me on LinkedIn.</p>
+    <p>From a 3D model to a brick model to its assembly plan. Pick a model to see the original 3D model next to its brick version.</p>
+    <div class="b3dpick" id="b3dPick">
+      <button class="btn" type="button" data-key="santa">Santa Claus</button>
+      <button class="btn" type="button" data-key="reindeer">Reindeer</button>
+      <button class="btn" type="button" data-key="tree">Christmas Tree</button>
+      <button class="btn" type="button" data-key="angel">Christmas Angel</button></div>
+    <p class="contact">Want this for your own 3D model? <a href="https://www.linkedin.com/in/gerdschwaderer/" target="_blank" rel="noopener">Contact me on LinkedIn</a>.</p>
     <div class="row">
-      <button class="btn" id="b3dClose" type="button">Close</button>
-      <a class="btn primary" href="https://www.linkedin.com/in/gerdschwaderer/" target="_blank" rel="noopener">LinkedIn profile</a></div>
+      <button class="btn" id="b3dClose" type="button">Close</button></div>
   </div>
 </div>
 
 <script>
-// "Brick from 3D" teaser: info only, independent of the viewer code.
+// "Brick from 3D" dialog: open / close only; the model buttons are wired in the viewer module.
 (() => {
   const m = document.getElementById("b3dModal"), close = () => { m.hidden = true; };
   document.getElementById("b3dBtn").onclick = () => { m.hidden = false; document.getElementById("b3dClose").focus(); };
@@ -334,6 +348,7 @@ input[type=file] { display: none; }
 import * as THREE from "three";
 import { OrbitControls } from "three/addons/controls/OrbitControls.js";
 import { toCreasedNormals } from "three/addons/utils/BufferGeometryUtils.js";
+import { GLTFLoader } from "three/addons/loaders/GLTFLoader.js";
 
 const $ = (id) => document.getElementById(id);
 const V = CB.vec;
@@ -958,6 +973,7 @@ async function handle(m) {
 };
 function loadFiles(list, rootName, saved) {
   files.current = list;
+  if (src3d.want !== rootName + "|" + list[0].name) clearSrc3d();
   // credit the model's author and licence as given in the file (LDraw OMR files are CCAL 2.0)
   const head = list.map((f) => f.text).join("\n");
   const au = head.match(/^0 Author:\s*(.+?)(\s*\[.*\])?\s*$/m), li = head.match(/^0 !LICENSE\s+(.+?)\s*(:.*)?$/m);
@@ -981,6 +997,7 @@ async function setModel(m) {
   if (m.missing.length) banner(m.missing.reduce((s, x) => s + x[1], 0) + " parts could not be found in the part library and were left out: " +
     m.missing.slice(0, 10).map((x) => x[0] + (x[1] > 1 ? " ×" + x[1] : "")).join(", ") + (m.missing.length > 10 ? " …" : ""));
   buildMeshes();
+  if (src3d.key) showSrc3d();
   t = 0; meshes.forEach((g) => (g.visible = true));
   noteKey = "cb-notes:" + m.root + ":" + m.parts.length;
   try { notes = JSON.parse(store.get(noteKey) || "[]"); } catch { notes = []; }
@@ -996,6 +1013,7 @@ function onPlan(p, ms) {
   $("busyTxt").textContent = "";
   if (/^Large model/.test($("bannerTxt").textContent)) banner(null);
   renderUnsolved(p.unclean);
+  if (src3d.playWhenReady) { src3d.playWhenReady = false; t = 0; play(); }
 }
 // "not solved" parts are listed in the side panel below the notes, not over the 3D view
 const cleanReason = (r) => (r || "").replace(/~/g, "").replace(/\s*\(Obso[^,)]*\)?/g, "").replace(/\s+/g, " ").replace(/[,\s]+$/, "");
@@ -1053,6 +1071,64 @@ window.addEventListener("drop", async (e) => {
   $("sample").value = "";
   loadFiles(await Promise.all(fl.map(async (f) => ({ name: f.name, text: await f.text() }))));
 });
+
+// ---------------------------------------------------------------- Brick from 3D: original 3D model beside the brick model
+const SRC3D = { santa: "Santa Claus", reindeer: "Reindeer", tree: "Christmas Tree", angel: "Christmas Angel" };
+const gltf = new GLTFLoader();
+const src3d = { key: null, want: null, obj: null, cache: new Map() };
+function clearSrc3d() {
+  if (src3d.obj) scene.remove(src3d.obj);
+  src3d.obj = null; src3d.key = null; src3d.want = null; $("from3d").hidden = true;
+}
+function fitBox(box) {
+  modelBox = box; fitView();
+  const c = box.getCenter(new THREE.Vector3()), s = box.getSize(new THREE.Vector3()), r = Math.max(s.x, s.y, s.z);
+  if (grid) scene.remove(grid);
+  const size = Math.ceil(r * 1.6 / 20) * 20;
+  grid = new THREE.GridHelper(size, size / 20); grid.position.set(c.x, box.min.y - 0.5, c.z);
+  grid.material.transparent = true; grid.material.opacity = 0.5; scene.add(grid); applyTheme();
+}
+async function showSrc3d() {
+  const key = src3d.key;
+  let g = src3d.cache.get(key);
+  if (!g) { g = gltf.loadAsync("samples/xmas_" + key + ".glb"); src3d.cache.set(key, g); }
+  let obj;
+  try { obj = (await g).scene.clone(); } catch (e) { src3d.cache.delete(key); banner("The 3D model could not be loaded.", true); return; }
+  if (src3d.key !== key || !modelBox) return;           // another model was picked meanwhile
+  // same height as the brick model, standing on the same floor, to its left (seen from the front)
+  const bricks = modelBox.clone(), bs = bricks.getSize(new THREE.Vector3());
+  const mb = new THREE.Box3().setFromObject(obj), ms = mb.getSize(new THREE.Vector3()), k = bs.y / ms.y;
+  obj.scale.setScalar(k);
+  const mc = mb.getCenter(new THREE.Vector3()).multiplyScalar(k), gap = Math.max(bs.x, bs.z) * 0.35;
+  obj.position.set(bricks.min.x - gap - (ms.x * k) / 2 - mc.x, bricks.min.y - mb.min.y * k, bricks.getCenter(new THREE.Vector3()).z - mc.z);
+  scene.add(obj); src3d.obj = obj;
+  fitBox(bricks.clone().union(new THREE.Box3().setFromObject(obj)));
+  modelBox.userData = { bricks };
+  // near-frontal view, so both stand side by side at the same apparent size
+  const c = modelBox.getCenter(new THREE.Vector3()), r = Math.max(...modelBox.getSize(new THREE.Vector3()).toArray());
+  const narrow = stageEl.clientWidth < stageEl.clientHeight;
+  camera.position.copy(c).add(new THREE.Vector3(-0.15, 0.3, 1).normalize().multiplyScalar(r * (narrow ? 2.6 : 1.75)));
+  $("from3dTxt").innerHTML = "<b>Left:</b> original 3D model<br><b>Right:</b> brick model, " + model.parts.length.toLocaleString("en") + " parts";
+  $("from3d").hidden = false;
+}
+function hideSrc3d() {
+  const bricks = modelBox && modelBox.userData && modelBox.userData.bricks;
+  if (src3d.obj) scene.remove(src3d.obj);
+  src3d.obj = null; $("from3d").hidden = true;
+  if (bricks) fitBox(bricks);
+}
+$("from3dHide").onclick = hideSrc3d;
+$("from3dBuild").onclick = () => { hideSrc3d(); if (plan) { t = 0; play(); } else src3d.playWhenReady = true; };
+$("b3dPick").onclick = (e) => {
+  const key = e.target.closest("button[data-key]")?.dataset.key;
+  if (!key) return;
+  $("b3dModal").hidden = true;
+  const name = "xmas_" + key + ".ldr";
+  clearSrc3d();
+  src3d.key = key; src3d.want = "undefined|" + SRC3D[key] + ".ldr";
+  if (model && files.current && files.current[0].name === SRC3D[key] + ".ldr" && $("sample").value === name) { showSrc3d(); return; }
+  $("sample").value = name; loadSample();
+};
 
 // ---------------------------------------------------------------- main loop
 let last = performance.now(), lastStep = -1;
