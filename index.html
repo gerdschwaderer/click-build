@@ -274,7 +274,7 @@ input[type=file] { display: none; }
       <section>
         <h2>Plan</h2>
         <div class="chips" id="chips"><span class="empty">No model loaded.</span></div>
-        <p class="kinds"><button class="linkbtn" id="savePlan" type="button" disabled>Save plan</button> · <button class="linkbtn" id="loadPlan" type="button">Load plan</button> <span id="planMsg"></span></p>
+        <p class="kinds"><button class="linkbtn" id="savePlan" type="button" disabled>Save plan</button> · <button class="linkbtn" id="loadPlan" type="button">Load plan</button> · <button class="linkbtn" id="bomBtn" type="button" disabled title="Download the parts list as CSV">Brick-BOM</button> <span id="planMsg"></span></p>
         <input type="file" id="planFile" accept=".json" hidden>
       </section>
       <section>
@@ -996,6 +996,7 @@ async function setModel(m) {
   $("rootSel").hidden = m.submodels.length < 2;
   if (m.missing.length) banner(m.missing.reduce((s, x) => s + x[1], 0) + " parts could not be found in the part library and were left out: " +
     m.missing.slice(0, 10).map((x) => x[0] + (x[1] > 1 ? " ×" + x[1] : "")).join(", ") + (m.missing.length > 10 ? " …" : ""));
+  $("bomBtn").disabled = false;
   buildMeshes();
   if (src3d.key) showSrc3d();
   t = 0; meshes.forEach((g) => (g.visible = true));
@@ -1049,6 +1050,20 @@ $("savePlan").onclick = () => {
   saveFile(nm, new Blob([JSON.stringify(data)], { type: "application/json" }), $("planMsg"));
 };
 $("loadPlan").onclick = () => $("planFile").click();
+// Brick-BOM: parts list of the loaded model as CSV, identical part + colour counted together
+$("bomBtn").onclick = () => {
+  if (!model) return;
+  const rows = new Map();
+  for (const p of model.parts) {
+    const k = p.name + "|" + p.color, r = rows.get(k);
+    if (r) r.qty++; else rows.set(k, { part: p.name.replace(/\.dat$/i, ""), desc: cleanTitle(p.title), code: p.color, colour: (lib.colours[p.color] || {}).name || "", qty: 1 });
+  }
+  const q = (v) => (/[",\n]/.test(String(v)) ? '"' + String(v).replace(/"/g, '""') + '"' : String(v));
+  const list = [...rows.values()].sort((a, b) => b.qty - a.qty || a.part.localeCompare(b.part, "en", { numeric: true }));
+  const csv = ["Part,Description,Colour code,Colour,Quantity", ...list.map((r) => [r.part, r.desc, r.code, r.colour.replace(/_/g, " "), r.qty].map(q).join(","))].join("\r\n") + "\r\n";
+  const nm = "brick-bom-" + model.rootTitle.replace(/\.(ldr|mpd)$/i, "").replace(/[^a-z0-9]+/gi, "-").toLowerCase() + ".csv";
+  saveFile(nm, new Blob(["﻿" + csv], { type: "text/csv" }), $("planMsg"));
+};
 $("planFile").onchange = async (e) => {
   const f = e.target.files[0]; e.target.value = "";
   if (!f) return;
