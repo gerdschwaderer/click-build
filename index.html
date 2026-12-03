@@ -159,7 +159,10 @@ ul.notes li { display: grid; grid-template-columns: auto 1fr auto; gap: 8px; ali
   border: 1px solid var(--line); border-radius: 6px; padding: 6px 8px; font-size: 13px; }
 ul.notes li .n { font-family: var(--f-mono); color: var(--muted); font-size: 12px; }
 ul.notes li p { margin: 0; overflow-wrap: anywhere; }
-ul.notes li button { border: 0; background: none; color: var(--muted); cursor: pointer; font-size: 16px; line-height: 1; }
+ul.notes li button { border: 1px solid var(--line); border-radius: 4px; background: var(--panel); color: var(--fg); cursor: pointer; font-size: 16px; line-height: 1; width: 24px; height: 24px; }
+ul.notes li button:hover { color: var(--bad); border-color: var(--bad); }
+.panel h2 .clr { float: right; border: 0; background: none; color: var(--muted); cursor: pointer; font: inherit; text-transform: none; letter-spacing: 0; text-decoration: underline; }
+.panel h2 .clr:hover { color: var(--bad); }
 .unsolved { margin: 6px 0 0; padding-left: 18px; font-size: 13px; line-height: 1.5; }
 .unsolved li::marker { color: var(--bad); }
 .empty { color: var(--muted); font-size: 13px; margin: 0; line-height: 1.5; }
@@ -282,7 +285,7 @@ input[type=file] { display: none; }
         <ol class="steps" id="steps"></ol>
       </section>
       <section>
-        <h2>Notes</h2>
+        <h2>Notes <button class="clr" id="clearNotes" type="button" hidden>Clear all</button></h2>
         <ul class="notes" id="notes"></ul>
         <p class="empty" id="notesEmpty">Pause, press <b>Add note</b> and click a part. A note shows during its step and goes into the recording.</p>
       </section>
@@ -397,7 +400,7 @@ new ResizeObserver(resize).observe(stageEl);
 let lib = null, model = null, plan = null, conns = null;
 let meshes = [];                 // per part: THREE.Group (mesh + edges)
 let timeline = [], tTotal = 0, t = 0, playing = false, speed = 1;
-let notes = [], noteKey = "", picking = false;
+let notes = [], picking = false;
 let recorder = null, recChunks = [], recStart = 0, recAutoStop = false;
 const files = { current: null };
 
@@ -742,18 +745,19 @@ function renderChips() {
 }
 function renderNotes() {
   const ul = $("notes"); ul.textContent = "";
-  $("notesEmpty").hidden = notes.length > 0;
+  $("notesEmpty").hidden = notes.length > 0; $("clearNotes").hidden = !notes.length;
   notes.slice().sort((a, b) => a.step - b.step).forEach((n) => {
     const li = document.createElement("li");
     const s = document.createElement("span"); s.className = "n"; s.textContent = "Step " + (n.step + 1);
     const p = document.createElement("p"); p.textContent = n.text;
-    const x = document.createElement("button"); x.type = "button"; x.textContent = "×"; x.setAttribute("aria-label", "Delete note");
+    const x = document.createElement("button"); x.type = "button"; x.textContent = "×"; x.setAttribute("aria-label", "Delete note"); x.title = "Delete note";
     x.onclick = () => { notes = notes.filter((q) => q !== n); saveNotes(); };
     s.style.cursor = "pointer"; s.onclick = () => { pause(); seekSettle(n.step); };
     li.append(s, p, x); ul.appendChild(li);
   });
 }
-function saveNotes() { store.set(noteKey, JSON.stringify(notes)); renderNotes(); const keep = t; buildTimeline(); t = Math.min(keep, tTotal); renderStrip(); renderMarks(); }
+// notes live only for the current model load; nothing is kept between runs
+function saveNotes() { renderNotes(); const keep = t; buildTimeline(); t = Math.min(keep, tTotal); renderStrip(); renderMarks(); }
 
 // ---------------------------------------------------------------- transport
 const PLAY = '<path d="M4 2l10 6-10 6z"/>', PAUSE = '<path d="M3 2h4v12H3zM9 2h4v12H9z"/>';
@@ -820,6 +824,9 @@ function openEditor(x, y, draft) {
   ta.addEventListener("keydown", (e) => { if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); save(); } if (e.key === "Escape") close(); });
 }
 $("allNotes").onchange = () => {};
+$("clearNotes").onclick = () => { notes = []; saveNotes(); };
+// remove notes that older versions kept in localStorage
+try { Object.keys(localStorage).filter((k) => k.startsWith("cb-notes:")).forEach((k) => localStorage.removeItem(k)); } catch {}
 
 // ---------------------------------------------------------------- overlay (drawn into the recording too)
 function roundRect(c, x, y, w, h, r) { c.beginPath(); c.moveTo(x + r, y); c.arcTo(x + w, y, x + w, y + h, r); c.arcTo(x + w, y + h, x, y + h, r); c.arcTo(x, y + h, x, y, r); c.arcTo(x, y, x + w, y, r); c.closePath(); }
@@ -1000,8 +1007,7 @@ async function setModel(m) {
   buildMeshes();
   if (src3d.key) showSrc3d();
   t = 0; meshes.forEach((g) => (g.visible = true));
-  noteKey = "cb-notes:" + m.root + ":" + m.parts.length;
-  try { notes = JSON.parse(store.get(noteKey) || "[]"); } catch { notes = []; }
+  notes = [];
   renderNotes();
 }
 $("root").onchange = (e) => files.current && loadFiles(files.current, e.target.value);
